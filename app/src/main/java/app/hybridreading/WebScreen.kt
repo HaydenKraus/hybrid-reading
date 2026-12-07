@@ -266,16 +266,6 @@ fun WebScreen(
         webView.visibility = if (active) View.VISIBLE else View.INVISIBLE
     }
 
-    // Разбор правил идёт в фоне: как только он закончился или галочки изменились,
-    // косметический CSS переставляется без перезагрузки страницы.
-    val adBlockReady = AdBlock.ready
-    val adBlockOn = AdBlock.enabled
-    val adBlockCosmetic = AdBlock.cosmetic
-
-    LaunchedEffect(site.id, adBlockReady, adBlockOn, adBlockCosmetic, generation) {
-        engine.applyAdBlock(site)
-    }
-
     LaunchedEffect(appearance, generation) {
         pickerBar.setBackgroundColor(appearance.surfaceColor)
         (pickerBar.getChildAt(0) as android.widget.TextView).setTextColor(appearance.foregroundColor)

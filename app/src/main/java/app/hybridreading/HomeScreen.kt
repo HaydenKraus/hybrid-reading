@@ -360,52 +360,6 @@ fun HomeScreen(
                 }
             }
 
-            item("adblock") {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "Блокировка рекламы",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Правила EasyList лежат в приложении: списки не скачиваются из сети.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier =
-                                Modifier.fillMaxWidth().toggleable(
-                                    value = AdBlock.enabled,
-                                    role = Role.Checkbox,
-                                    onValueChange = { AdBlock.setEnabled(context, it) },
-                                ).padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = AdBlock.enabled, onCheckedChange = null)
-                            Text("Блокировать рекламу", modifier = Modifier.padding(start = 8.dp))
-                        }
-                        Row(
-                            modifier =
-                                Modifier.fillMaxWidth().toggleable(
-                                    value = AdBlock.cosmetic,
-                                    role = Role.Checkbox,
-                                    onValueChange = { AdBlock.setCosmetic(context, it) },
-                                ).padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = AdBlock.cosmetic, onCheckedChange = null)
-                            Text("Скрывать рекламные блоки", modifier = Modifier.padding(start = 8.dp))
-                        }
-                        Text(
-                            adBlockSummary(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             item("profile") {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -627,18 +581,6 @@ private fun agoLabel(time: Long): String {
         days == 1L -> "вчера"
         else -> "$days дн назад"
     }
-}
-
-/** Строка под галочками: сколько правил загружено и сколько запросов заблокировано. */
-@Composable
-private fun adBlockSummary(): String {
-    val stats = AdBlock.stats
-    val blocked = AdBlock.blockedTotal
-    if (!AdBlock.enabled) return "Выключено: страницы загружаются без фильтрации."
-    if (stats == null) return "Правила загружаются…"
-    val rules = stats.hostRules + stats.pathRules
-    val tail = if (blocked > 0) ", заблокировано запросов: $blocked" else ""
-    return "Правил: $rules сетевых и ${stats.cosmeticRules} косметических$tail"
 }
 
 /** «страница / страницы / страниц». */
