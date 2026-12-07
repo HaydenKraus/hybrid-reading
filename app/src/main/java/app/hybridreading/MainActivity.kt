@@ -309,8 +309,8 @@ private fun AppRoot(
                             toast("Сайт удалён, данные оставлены")
                         }
                     },
-                    onMeasureSiteCache = { target, callback ->
-                        SiteCache.measure(context, target.url, target.id, force = false, onDone = callback)
+                    onMeasureSiteCache = { target, force, callback ->
+                        SiteCache.measure(context, target.url, target.id, force = force, onDone = callback)
                     },
                     onRecountResult = { target, bytes ->
                         toast(

@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ScrollView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,7 +51,7 @@ class MenuControllerTest {
         controller.restore()
         val names = buttons(parent).keys
         assertEquals(
-            setOf("Меню", "Главная", "Сайты", "Скрыть блок", "Закладка", "История"),
+            setOf("Меню", "Главная", "Сайты", "Скрыть блок", "Перезагрузить", "Закладка", "История"),
             names,
         )
     }
@@ -95,12 +96,14 @@ class MenuControllerTest {
         var hideCalls = 0
         var bookmarkCalls = 0
         var historyCalls = 0
+        var reloadCalls = 0
         controller.bind(
             onHome = { homeCalls++ },
             onSites = { sitesCalls++ },
             onHide = { hideCalls++ },
             onBookmark = { bookmarkCalls++ },
             onHistory = { historyCalls++ },
+            onReload = { reloadCalls++ },
         )
 
         found.getValue("Главная").performClick()
@@ -108,12 +111,14 @@ class MenuControllerTest {
         found.getValue("Скрыть блок").performClick()
         found.getValue("Закладка").performClick()
         found.getValue("История").performClick()
+        found.getValue("Перезагрузить").performClick()
 
         assertEquals(1, homeCalls)
         assertEquals(1, sitesCalls)
         assertEquals(1, hideCalls)
         assertEquals(1, bookmarkCalls)
         assertEquals(1, historyCalls)
+        assertEquals(1, reloadCalls)
         // После выбора действия меню сворачивается.
         assertFalse(controller.isExpanded())
     }
@@ -129,5 +134,34 @@ class MenuControllerTest {
         assertTrue(main.top >= 0)
         assertTrue(main.right <= 1080)
         assertTrue(main.bottom <= 1920)
+    }
+
+    @Test
+    fun actionsScrollInsideShortScreen() {
+        val (controller, parent, activity) = controller()
+        val height = (240 * activity.resources.displayMetrics.density).toInt()
+        parent.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        parent.layout(0, 0, 1080, height)
+        controller.restore()
+        controller.expand(true)
+        parent.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        parent.layout(0, 0, 1080, height)
+
+        val root = parent.getChildAt(0) as ViewGroup
+        val scroll =
+            (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<ScrollView>().single()
+        assertTrue(scroll.height > 0)
+        assertTrue(scroll.top >= 0)
+        assertTrue(scroll.bottom <= height)
+        assertTrue(scroll.getChildAt(0).height > scroll.height)
+        val main = buttons(parent).getValue("Меню")
+        assertTrue(main.top >= 0)
+        assertTrue(main.bottom <= height)
     }
 }

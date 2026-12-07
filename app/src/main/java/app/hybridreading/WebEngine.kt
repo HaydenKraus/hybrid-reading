@@ -168,6 +168,33 @@ internal class WebEngineState(private val context: Context) {
     private val jsQueue = ArrayDeque<JsDialogRequest>()
     private val handler = Handler(Looper.getMainLooper())
 
+    /** На одну загрузку обходим HTTP-кэш, не удаляя куки и хранилища сайтов. */
+    fun forceReload() {
+        val view = main ?: return
+        view.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        error = null
+        view.reload()
+    }
+
+    /** Освобождаем актуальный WebView, включая созданный после падения рендерера. */
+    fun dispose() {
+        closePopup()
+        cancelChooser()
+        pendingPermission?.deny()
+        pendingPermission = null
+        hideCustomView()
+        jsDialog?.dismiss()
+        jsDialog = null
+        jsQueue.forEach { it.dismiss() }
+        jsQueue.clear()
+        main?.let { view ->
+            main = null
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.destroy()
+        }
+    }
+
     fun crashRenderer(view: WebView) {
         (view.parent as? ViewGroup)?.removeView(view)
         handler.post {
@@ -177,6 +204,7 @@ internal class WebEngineState(private val context: Context) {
             }
         }
         if (view === main) {
+            main = null
             error = "Встроенный браузер перезапустился: страница упала (не хватило памяти)."
             generation++
         }
@@ -381,6 +409,7 @@ internal class WebEngineState(private val context: Context) {
                 }
                 loading = false
                 progress = 100
+                view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                 if (url != null && isWebUrl(url)) {
                     // Один вызов вместо четырёх: плавность, постоянное хранилище, скрытые блоки,
                     // автоочистка и режим выбора — всё в одном скрипте, меньше переходов в JS.
@@ -408,6 +437,7 @@ internal class WebEngineState(private val context: Context) {
                 failure: WebResourceError,
             ) {
                 if (!request.isForMainFrame || view !== main) return
+                view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                 loading = false
                 error = "Сайт не ответил (код ${failure.errorCode}). ${failure.description}"
             }
@@ -420,6 +450,7 @@ internal class WebEngineState(private val context: Context) {
                 // Сертификат не подтверждён — соединение прерываем и говорим об этом прямо.
                 handler.cancel()
                 if (view === main) {
+                    view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     loading = false
                     error = "Сертификат сайта недействителен, соединение прервано."
                 }

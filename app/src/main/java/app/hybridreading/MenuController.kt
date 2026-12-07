@@ -17,6 +17,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /**
@@ -44,6 +45,8 @@ class MenuController(
     private val handleHeight = size + dp(28)
 
     private val root = FrameLayout(context)
+    private val actionList = FrameLayout(context)
+    private val actionScroll = ScrollView(context)
     private val handler = Handler(Looper.getMainLooper())
 
     private data class Action(
@@ -70,6 +73,7 @@ class MenuController(
     private var onHide: () -> Unit = {}
     private var onBookmark: () -> Unit = {}
     private var onHistory: () -> Unit = {}
+    private var onReload: () -> Unit = {}
 
     /** Отступ кнопки от ближнего края (справа или слева) и от низа экрана. */
     private var edgeMargin = 0
@@ -94,12 +98,14 @@ class MenuController(
         onHide: () -> Unit,
         onBookmark: () -> Unit = {},
         onHistory: () -> Unit = {},
+        onReload: () -> Unit = {},
     ) {
         this.onHome = onHome
         this.onSites = onSites
         this.onHide = onHide
         this.onBookmark = onBookmark
         this.onHistory = onHistory
+        this.onReload = onReload
     }
 
     private fun build() {
@@ -111,6 +117,9 @@ class MenuController(
             )
         root.isClickable = false
         root.clipChildren = true
+        actionScroll.isVerticalScrollBarEnabled = false
+        actionScroll.addView(actionList)
+        root.addView(actionScroll)
 
         val list =
             listOf(
@@ -125,6 +134,10 @@ class MenuController(
                 Action(R.drawable.ic_hide, "Скрыть блок", BUTTON_DP) {
                     collapse()
                     onHide()
+                },
+                Action(R.drawable.ic_reload, "Перезагрузить", BUTTON_DP) {
+                    collapse()
+                    onReload()
                 },
                 // Кнопка закладки намеренно вдвое меньше остальных.
                 Action(R.drawable.ic_star, "Закладка", BOOKMARK_DP) {
@@ -163,7 +176,7 @@ class MenuController(
                     addView(caption)
                 }
             val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, row)
-            root.addView(rowView, params)
+            actionList.addView(rowView, params)
             builtRows += Row(rowView, params)
         }
         rows = builtRows
@@ -226,21 +239,24 @@ class MenuController(
         }
 
         orientRows()
-        // Если сверху не хватает места — раскрываемся вниз; если не хватает и снизу,
-        // сдвигаем кнопку так, чтобы подписи поместились над ней.
+        // На низком экране действия прокручиваются, не выталкивая кнопку за край.
         val stackHeight = rows.size * row
-        val roomAbove = parent.height - (bottomMargin + size)
-        val roomBelow = bottomMargin - gap
-        var openDown = false
-        if (roomAbove < stackHeight) {
-            if (roomBelow >= stackHeight) {
-                openDown = true
-            } else {
-                bottomMargin += stackHeight - roomAbove
+        val roomAbove = (parent.height - bottomMargin - size - gap).coerceAtLeast(0)
+        val roomBelow = (bottomMargin - gap).coerceAtLeast(0)
+        val openDown = roomAbove < stackHeight && roomBelow > roomAbove
+        val listHeight = minOf(stackHeight, if (openDown) roomBelow else roomAbove)
+        actionScroll.layoutParams =
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, listHeight).apply {
+                gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
+                bottomMargin =
+                    if (openDown) {
+                        this@MenuController.bottomMargin - gap - listHeight
+                    } else {
+                        this@MenuController.bottomMargin + size + gap
+                    }
+                leftMargin = if (leftSide) size + gap else 0
+                rightMargin = if (leftSide) 0 else size + gap
             }
-        }
-        mainParams?.bottomMargin = bottomMargin
-        main?.layoutParams = mainParams
 
         handleParams?.let { params ->
             params.gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
@@ -252,15 +268,8 @@ class MenuController(
         }
         rows.forEachIndexed { index, item ->
             val params = item.params
-            params.gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
-            params.bottomMargin =
-                if (openDown) {
-                    bottomMargin - (rows.size - index) * row
-                } else {
-                    bottomMargin + size + gap + (rows.size - index - 1) * row
-                }
-            params.leftMargin = if (leftSide) size + gap else 0
-            params.rightMargin = if (leftSide) 0 else size + gap
+            params.gravity = Gravity.TOP or if (leftSide) Gravity.START else Gravity.END
+            params.topMargin = index * row
             item.view.layoutParams = params
         }
         root.requestLayout()
@@ -284,6 +293,7 @@ class MenuController(
 
     private fun setExpanded(value: Boolean) {
         expanded = value
+        actionScroll.visibility = if (value) View.VISIBLE else View.GONE
         rows.forEach { item ->
             item.view.visibility = if (value) View.VISIBLE else View.GONE
             for (i in 0 until item.view.childCount) {

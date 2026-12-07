@@ -219,6 +219,7 @@ fun WebScreen(
                             onHide = { engine.startPicker() },
                             onBookmark = { addBookmark() },
                             onHistory = { openHistory() },
+                            onReload = { engine.forceReload() },
                         )
                     }
                 addView(
@@ -310,15 +311,13 @@ fun WebScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(engine) {
         onDispose {
-            if (WebHolder.webView === webView) WebHolder.webView = null
-            engine.closePopup()
-            engine.cancelChooser()
-            val parent = webView.parent as? ViewGroup
-            parent?.removeView(webView)
-            webView.stopLoading()
-            webView.destroy()
+            if (WebHolder.engineRef === engine) {
+                WebHolder.webView = null
+                WebHolder.engineRef = null
+            }
+            engine.dispose()
         }
     }
 

@@ -69,7 +69,7 @@ fun SitesDrawerContent(
     onUpdate: (site: Site, url: String, title: String?, limitMb: Int, zoom: Int, dark: Boolean) -> String?,
     onDelete: (Site, Boolean) -> Unit,
     onClearSiteCache: (Site, Boolean) -> Unit,
-    onMeasureSiteCache: ((Site, (Long?) -> Unit) -> Unit)? = null,
+    onMeasureSiteCache: ((Site, Boolean, (Long?) -> Unit) -> Unit)? = null,
     onPreviewHiddenBlock: ((Site, String) -> Unit)? = null,
     onRecountResult: (Site, Long?) -> Unit = { _, _ -> },
     onReload: () -> Unit,
@@ -197,12 +197,12 @@ fun SitesDrawerContent(
                 },
             onMeasure =
                 editor?.let { site ->
-                    { callback: (Long?) -> Unit -> onMeasureSiteCache?.invoke(site, callback) }
+                    { callback: (Long?) -> Unit -> onMeasureSiteCache?.invoke(site, false, callback) }
                 },
             onRecount =
                 editor?.let { site ->
                     {
-                        onMeasureSiteCache?.invoke(site) { bytes ->
+                        onMeasureSiteCache?.invoke(site, true) { bytes ->
                             onRecountResult(site, bytes)
                         }
                     }

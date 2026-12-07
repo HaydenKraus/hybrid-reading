@@ -25,7 +25,7 @@ import java.util.Locale
  */
 object SiteCache {
     private const val TIMEOUT_MS = 25_000L
-    private const val REPORT_DELAY_MS = 3_000L
+    private const val REPORT_DELAY_MS = 250L
 
     /** Кэш глав без потери авторизации. */
     fun clearChapters(
@@ -122,6 +122,7 @@ object SiteCache {
         fun finish(report: String?) {
             if (finished) return
             finished = true
+            ui.removeCallbacksAndMessages(null)
             if (clearHttpCache) runCatching { view.clearCache(true) }
             ui.post {
                 runCatching {
@@ -132,18 +133,31 @@ object SiteCache {
             onReport(report)
         }
 
+        fun pollReport() {
+            if (finished) return
+            view.evaluateJavascript("(window.__inkCacheReport || '')") { raw ->
+                if (finished) return@evaluateJavascript
+                val report = raw?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
+                if (report != null) {
+                    finish(report)
+                } else {
+                    ui.postDelayed({ pollReport() }, REPORT_DELAY_MS)
+                }
+            }
+        }
+
+        var scriptStarted = false
         view.webViewClient =
             object : WebViewClient() {
                 override fun onPageFinished(
                     v: WebView,
                     pageUrl: String?,
                 ) {
-                    v.evaluateJavascript(script, null)
-                    ui.postDelayed({
-                        v.evaluateJavascript("(window.__inkCacheReport || '')") { raw ->
-                            finish(raw?.trim('"')?.takeIf { it.isNotBlank() })
-                        }
-                    }, REPORT_DELAY_MS)
+                    if (finished || scriptStarted) return
+                    scriptStarted = true
+                    v.evaluateJavascript(script) {
+                        if (!finished) pollReport()
+                    }
                 }
 
                 override fun onReceivedError(
