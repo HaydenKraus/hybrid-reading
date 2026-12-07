@@ -1,13 +1,16 @@
 package app.hybridreading
 
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ScrollView
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -163,5 +166,72 @@ class MenuControllerTest {
         val main = buttons(parent).getValue("Меню")
         assertTrue(main.top >= 0)
         assertTrue(main.bottom <= height)
+    }
+
+    @Test
+    fun solidAppearanceCanBeAppliedBeforeMenuIsBuilt() {
+        val (controller, parent, _) = controller()
+        val appearance = AppAppearance(0xFFF4F4F4.toInt(), listOf(0xFF243E92.toInt()))
+        controller.applyAppearance(appearance)
+        controller.restore()
+
+        val found = buttons(parent)
+        val main = found.getValue("Меню")
+        val background = main.background as GradientDrawable
+        assertEquals(GradientDrawable.RECTANGLE, background.shape)
+        assertTrue(background.cornerRadius > 0f)
+        assertEquals(appearance.accents.single(), background.color?.defaultColor)
+        assertEquals(appearance.accentForegroundColor, main.imageTintList?.defaultColor)
+        assertEquals(
+            appearance.surfaceColor,
+            (found.getValue("Главная").background as GradientDrawable).color?.defaultColor,
+        )
+        assertEquals(appearance.foregroundColor, found.getValue("Главная").imageTintList?.defaultColor)
+    }
+
+    @Test
+    fun gradientAppearanceUpdatesExistingButtonsWithoutClosingMenu() {
+        val (controller, parent, _) = controller()
+        controller.restore()
+        controller.expand(true)
+        val main = buttons(parent).getValue("Меню")
+        val layout = main.layoutParams
+        val accents = listOf(0xFF35DFCE.toInt(), 0xFFAD7DF4.toInt(), 0xFFFF6464.toInt())
+        val appearance = AppAppearance(0xFF101014.toInt(), accents)
+
+        controller.applyAppearance(appearance)
+
+        assertTrue(controller.isExpanded())
+        assertSame(main, buttons(parent).getValue("Меню"))
+        assertSame(layout, main.layoutParams)
+        val background = main.background as GradientDrawable
+        assertArrayEquals(accents.toIntArray(), background.colors)
+        assertArrayEquals(
+            accents.toIntArray(),
+            (buttons(parent).getValue("Перезагрузить").background as GradientDrawable).colors,
+        )
+        controller.applyAppearance(appearance)
+        assertSame(background, main.background)
+    }
+
+    @Test
+    fun changingAppearanceKeepsMenuHiddenAtEdge() {
+        val (controller, parent, _) = controller()
+        controller.restore()
+        controller.hide()
+        val accents = listOf(0xFF35DFCE.toInt(), 0xFFAD7DF4.toInt())
+
+        controller.applyAppearance(AppAppearance(0xFF000000.toInt(), accents))
+
+        assertTrue(controller.isHidden())
+        assertFalse(controller.isExpanded())
+        assertArrayEquals(
+            accents.toIntArray(),
+            (buttons(parent).getValue("Меню").background as GradientDrawable).colors,
+        )
+        controller.reveal()
+        assertFalse(controller.isHidden())
+        controller.expand(true)
+        assertEquals(View.VISIBLE, buttons(parent).getValue("Главная").visibility)
     }
 }

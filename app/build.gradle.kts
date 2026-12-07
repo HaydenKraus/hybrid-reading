@@ -20,8 +20,8 @@ android {
         applicationId = "app.hybridreading"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1.4"
+        versionCode = 22
+        versionName = "2.1.5"
     }
 
     buildTypes {

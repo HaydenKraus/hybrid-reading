@@ -8,6 +8,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         SitesStore.init(this)
+        AppearanceStore.init(this)
+        UpdateMonitor.schedule(this)
         // Недельный бэкап профиля в «Загрузки» — страховка от потери данных.
         BackupWorker.schedule(this)
         // Отладка WebView — только в debug-сборке: в релизе чужая страница не должна получить CDP.

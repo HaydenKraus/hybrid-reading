@@ -2,6 +2,11 @@
 
 package app.hybridreading
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
@@ -20,6 +26,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -30,17 +37,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +72,8 @@ fun HomeScreen(
     onHistory: () -> Unit,
     onBookmarks: () -> Unit,
     onMenu: () -> Unit,
+    checkUpdatesOnOpen: Boolean = false,
+    onUpdatesOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -76,6 +89,61 @@ fun HomeScreen(
     var update by remember { mutableStateOf<UpdateChecker.Check?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var pendingRelease by remember { mutableStateOf<UpdateChecker.Release?>(null) }
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    var notifyUpdates by remember(UiState.resumeTick) { mutableStateOf(UpdateMonitor.isEnabled(context)) }
+    val notificationsAvailable = UpdateMonitor.canNotify(context)
+    val notificationPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                UpdateMonitor.setEnabled(context, true)
+                notifyUpdates = true
+            } else {
+                message = "Уведомления не разрешены. Ручная проверка обновлений доступна всегда."
+            }
+        }
+
+    fun setUpdateNotifications(enabled: Boolean) {
+        when {
+            !enabled -> {
+                UpdateMonitor.setEnabled(context, false)
+                notifyUpdates = false
+            }
+            Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED -> {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            !notificationsAvailable -> {
+                message = "Уведомления отключены Android. Разрешите их в системных настройках приложения."
+            }
+            else -> {
+                UpdateMonitor.setEnabled(context, true)
+                notifyUpdates = true
+            }
+        }
+    }
+
+    fun checkForUpdates() {
+        if (busy != null) return
+        busy = "Проверяем…"
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    runCatching { UpdateChecker.check() }.getOrElse {
+                        UpdateChecker.Check.Failed(it.message ?: "Ошибка сети")
+                    }
+                }
+            busy = null
+            update = result
+        }
+    }
+
+    LaunchedEffect(checkUpdatesOnOpen) {
+        if (checkUpdatesOnOpen) {
+            onUpdatesOpened()
+            checkForUpdates()
+        }
+    }
 
     val exportLauncher =
         rememberLauncherForActivityResult(
@@ -167,7 +235,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
                             )
-                            FilledTonalButton(
+                            AccentButton(
                                 onClick = { onContinue(first) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -238,10 +306,12 @@ fun HomeScreen(
                             FilledTonalButton(
                                 onClick = onHistory,
                                 modifier = Modifier.weight(1f),
+                                shape = MaterialTheme.shapes.medium,
                             ) { Text("История") }
                             FilledTonalButton(
                                 onClick = onBookmarks,
                                 modifier = Modifier.weight(1f),
+                                shape = MaterialTheme.shapes.medium,
                             ) {
                                 Text(
                                     if (bookmarkCount > 0) "Закладки ($bookmarkCount)" else "Закладки",
@@ -264,9 +334,29 @@ fun HomeScreen(
             }
 
             item("add") {
-                FilledTonalButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                AccentButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Text("Добавить сайт", Modifier.padding(start = 8.dp))
+                }
+            }
+
+            item("appearance") {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Внешний вид",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Фон, цвет кнопок и градиент из двух или трёх цветов.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        AccentButton(onClick = { appearanceOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Редактировать внешний вид")
+                        }
+                    }
                 }
             }
 
@@ -307,20 +397,33 @@ fun HomeScreen(
                         )
                         TextButton(
                             enabled = busy == null,
-                            onClick = {
-                                busy = "Проверяем…"
-                                scope.launch {
-                                    val result =
-                                        withContext(Dispatchers.IO) {
-                                            runCatching { UpdateChecker.check() }.getOrElse {
-                                                UpdateChecker.Check.Failed(it.message ?: "Ошибка сети")
-                                            }
-                                        }
-                                    busy = null
-                                    update = result
-                                }
-                            },
+                            onClick = { checkForUpdates() },
                         ) { Text(busy ?: "Проверить обновления") }
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth().toggleable(
+                                    value = notifyUpdates,
+                                    role = Role.Checkbox,
+                                    onValueChange = { setUpdateNotifications(it) },
+                                ).padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = notifyUpdates, onCheckedChange = null)
+                            Text("Уведомлять о новых версиях", modifier = Modifier.padding(start = 8.dp))
+                        }
+                        Text(
+                            "Проверка примерно раз в сутки. Скачивание и установка — только по вашему нажатию.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!notificationsAvailable) {
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                )
+                            }) { Text("Разрешить уведомления в Android") }
+                        }
                     }
                 }
             }
@@ -388,6 +491,8 @@ fun HomeScreen(
             }
         }
     }
+
+    if (appearanceOpen) AppearanceDialog(onDismiss = { appearanceOpen = false })
 
     if (addOpen) {
         SiteEditorDialog(

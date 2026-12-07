@@ -135,6 +135,7 @@ fun WebScreen(
     onPageTitle: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val appearance = LocalAppAppearance.current
     val engine = remember { WebEngineState(context) }
 
     // Камера/микрофон: страница просит доступ, спрашиваем разрешение у системы и отдаём ответ сайту.
@@ -173,12 +174,10 @@ fun WebScreen(
             android.widget.LinearLayout(context).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(0xF22E2A54.toInt())
                 setPadding(context.dp(16), context.dp(8), context.dp(4), context.dp(8))
                 addView(
                     android.widget.TextView(context).apply {
                         text = "Выберите блок, который нужно скрыть"
-                        setTextColor(0xFFFFFFFF.toInt())
                         textSize = 13f
                     },
                     android.widget.LinearLayout.LayoutParams(
@@ -201,9 +200,21 @@ fun WebScreen(
             }
         }
 
-    val container =
+    val (container, menu) =
         remember(generation) {
-            FrameLayout(context).apply {
+            val frame = FrameLayout(context)
+            val controller =
+                MenuController(context, frame).apply {
+                    bind(
+                        onHome = { goHome() },
+                        onSites = { openSites() },
+                        onHide = { engine.startPicker() },
+                        onBookmark = { addBookmark() },
+                        onHistory = { openHistory() },
+                        onReload = { engine.forceReload() },
+                    )
+                }
+            frame.apply {
                 addView(
                     webView,
                     FrameLayout.LayoutParams(
@@ -211,17 +222,6 @@ fun WebScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
                 )
-                val menu =
-                    MenuController(context, this).apply {
-                        bind(
-                            onHome = { goHome() },
-                            onSites = { openSites() },
-                            onHide = { engine.startPicker() },
-                            onBookmark = { addBookmark() },
-                            onHistory = { openHistory() },
-                            onReload = { engine.forceReload() },
-                        )
-                    }
                 addView(
                     pickerBar,
                     FrameLayout.LayoutParams(
@@ -230,11 +230,13 @@ fun WebScreen(
                     ).apply { topMargin = context.dp(8) },
                 )
                 // Позицию кнопки восстанавливаем, когда контейнер уже измерился.
-                post { menu.restore() }
+                post { controller.restore() }
             }
+            frame to controller
         }
 
     SideEffect {
+        menu.applyAppearance(appearance)
         // Свежие значения из композиции — обычные поля, чтобы не пересобирать WebView.
         engine.onPicking = { picking ->
             pickerBar.visibility = if (picking) View.VISIBLE else View.GONE
@@ -262,6 +264,15 @@ fun WebScreen(
             }
         }
         webView.visibility = if (active) View.VISIBLE else View.INVISIBLE
+    }
+
+    LaunchedEffect(appearance, generation) {
+        pickerBar.setBackgroundColor(appearance.surfaceColor)
+        (pickerBar.getChildAt(0) as android.widget.TextView).setTextColor(appearance.foregroundColor)
+        (pickerBar.getChildAt(1) as android.widget.Button).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(appearance.accents.first())
+            setTextColor(readableTextColor(listOf(appearance.accents.first())))
+        }
     }
 
     // Приоритет рендерера меняем только при смене видимости, а не на каждой рекомпозиции.
@@ -480,4 +491,4 @@ private fun JsDialogUi(
     )
 }
 
-/** Круглая кнопка меню в стиле темы: обычный View внутри контейнера WebView, поэтому касания доходят всегда. */
+/** Кнопка меню в стиле темы: обычный View внутри контейнера WebView, поэтому касания доходят всегда. */

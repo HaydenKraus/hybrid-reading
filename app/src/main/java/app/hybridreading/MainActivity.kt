@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     /** Ссылка из внешнего intent: WebView создаётся позже, поэтому адрес запоминаем. */
     private var pendingUrl by mutableStateOf<String?>(null)
+    private var pendingUpdates by mutableStateOf(false)
 
     private val ui = Handler(Looper.getMainLooper())
     private val pauseTimers = Runnable { WebHolder.pauseTimers() }
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingUrl = safeWebUrl(intent?.dataString)
+        pendingUpdates = intent?.action == UpdateMonitor.ACTION_SHOW_UPDATES
         ContextCompat.registerReceiver(
             this,
             screenReceiver,
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             InkTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().systemBarsPadding()) {
                         val context = LocalContext.current
                         // Утром открываем ту страницу, где остановились, а не корень сайта.
@@ -81,6 +83,8 @@ class MainActivity : ComponentActivity() {
                             startAtHome = firstRun || remember { ReadingState.wasHome(context) },
                             onPendingHandled = { pendingUrl = null },
                             onExit = { finish() },
+                            showUpdates = pendingUpdates,
+                            onUpdatesHandled = { pendingUpdates = false },
                         )
                     }
                 }
@@ -124,6 +128,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == UpdateMonitor.ACTION_SHOW_UPDATES) pendingUpdates = true
         safeWebUrl(intent.dataString)?.let { WebHolder.webView?.loadUrl(it) }
     }
 
@@ -154,6 +159,8 @@ private fun AppRoot(
     startAtHome: Boolean,
     onPendingHandled: () -> Unit,
     onExit: () -> Unit,
+    showUpdates: Boolean,
+    onUpdatesHandled: () -> Unit,
 ) {
     val site by SitesStore.active.collectAsState()
     val sites by SitesStore.sites.collectAsState()
@@ -164,6 +171,14 @@ private fun AppRoot(
     var bookmarksOnly by remember { mutableStateOf(false) }
     var home by remember { mutableStateOf(startAtHome || site == null) }
     var reloadToken by remember { mutableStateOf(0) }
+
+    LaunchedEffect(showUpdates) {
+        if (showUpdates) {
+            home = true
+            historyScreen = false
+            drawer = false
+        }
+    }
 
     // Сайтов нет — показывать нечего, кроме домашней страницы.
     LaunchedEffect(site) { if (site == null) home = true }
@@ -233,6 +248,8 @@ private fun AppRoot(
                             ReadingState.recentPages(context)
                         },
                     versionName = BuildConfig.VERSION_NAME,
+                    checkUpdatesOnOpen = showUpdates,
+                    onUpdatesOpened = onUpdatesHandled,
                     onOpenSite = {
                         SitesStore.select(it.id)
                         home = false

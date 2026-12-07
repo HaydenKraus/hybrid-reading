@@ -3,9 +3,8 @@ package app.hybridreading
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -59,6 +58,10 @@ class MenuController(
     private class Row(
         val view: LinearLayout,
         val params: FrameLayout.LayoutParams,
+        val icon: ImageButton,
+        val caption: TextView,
+        val accented: Boolean,
+        val sizeDp: Int,
     )
 
     private var rows: List<Row> = emptyList()
@@ -67,6 +70,7 @@ class MenuController(
     private var handle: View? = null
     private var handleParams: FrameLayout.LayoutParams? = null
     private var built = false
+    private var appearance = AppAppearance()
 
     private var onHome: () -> Unit = {}
     private var onSites: () -> Unit = {}
@@ -106,6 +110,27 @@ class MenuController(
         this.onBookmark = onBookmark
         this.onHistory = onHistory
         this.onReload = onReload
+    }
+
+    /** Меняем только оформление существующих View, сохраняя положение и состояние меню. */
+    fun applyAppearance(appearance: AppAppearance) {
+        if (this.appearance == appearance) return
+        this.appearance = appearance
+        if (built) updateAppearance()
+    }
+
+    private fun updateAppearance() {
+        rows.forEach { item ->
+            styleButton(item.icon, item.sizeDp, item.accented)
+            item.caption.setTextColor(appearance.foregroundColor)
+            item.caption.background =
+                GradientDrawable().apply {
+                    cornerRadius = dp(6).toFloat()
+                    setColor(appearance.surfaceColor)
+                    setStroke(dp(1), appearance.borderColor)
+                }
+        }
+        main?.let { styleButton(it, BUTTON_DP, true) }
     }
 
     private fun build() {
@@ -155,13 +180,7 @@ class MenuController(
             val caption =
                 TextView(context).apply {
                     text = action.caption
-                    setTextColor(Color.WHITE)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    background =
-                        GradientDrawable().apply {
-                            cornerRadius = dp(12).toFloat()
-                            setColor(Color.argb(170, 0, 0, 0))
-                        }
                     setPadding(dp(10), dp(3), dp(10), dp(3))
                 }
             val icon =
@@ -177,14 +196,14 @@ class MenuController(
                 }
             val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, row)
             actionList.addView(rowView, params)
-            builtRows += Row(rowView, params)
+            builtRows +=
+                Row(rowView, params, icon, caption, action.icon == R.drawable.ic_reload, action.sizeDp)
         }
         rows = builtRows
 
         val menuButton =
             actionButton(R.drawable.ic_dots, "Меню", BUTTON_DP).apply {
-                background = menuBackground()
-                elevation = dp(10).toFloat()
+                elevation = dp(2).toFloat()
                 setOnTouchListener(DragListener())
             }
         mainParams = FrameLayout.LayoutParams(size, size)
@@ -205,6 +224,7 @@ class MenuController(
         root.addView(touch, handleParams)
         handle = touch
 
+        updateAppearance()
         parent.addView(root)
         setExpanded(false)
     }
@@ -367,24 +387,31 @@ class MenuController(
             .apply()
     }
 
-    /** Круглая кнопка: градиент, светлая окантовка и тень. */
-    private fun menuBackground(): LayerDrawable {
-        val ring =
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(55, 255, 255, 255))
+    /** Статический фон: один цвет или градиент из двух/трёх цветов, без постоянной анимации. */
+    private fun buttonBackground(
+        sizeDp: Int,
+        accented: Boolean,
+    ): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = minOf(dp(8), dp(sizeDp) / 4).toFloat()
+            if (accented && appearance.accents.size > 1) {
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = appearance.accents.toIntArray()
+            } else {
+                setColor(if (accented) appearance.accents.first() else appearance.surfaceColor)
             }
-        val body =
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF7C5CFF.toInt(), 0xFFC86DD7.toInt()),
-            ).apply {
-                shape = GradientDrawable.OVAL
-                setStroke(dp(2), Color.argb(90, 255, 255, 255))
-            }
-        return LayerDrawable(arrayOf(ring, body)).apply {
-            setLayerInset(0, -dp(3), -dp(3), -dp(3), -dp(3))
+            setStroke(dp(1), appearance.borderColor)
         }
+
+    private fun styleButton(
+        button: ImageButton,
+        sizeDp: Int,
+        accented: Boolean,
+    ) {
+        button.background = buttonBackground(sizeDp, accented)
+        button.imageTintList =
+            ColorStateList.valueOf(if (accented) appearance.accentForegroundColor else appearance.foregroundColor)
     }
 
     private fun actionButton(
@@ -394,18 +421,10 @@ class MenuController(
     ): ImageButton =
         ImageButton(context).apply {
             setImageResource(icon)
-            background =
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF5145C8.toInt(), 0xFF8E5BD8.toInt()),
-                ).apply {
-                    shape = GradientDrawable.OVAL
-                    setStroke(dp(1), Color.argb(70, 255, 255, 255))
-                }
             contentDescription = description
             val pad = dp(if (sizeDp <= BOOKMARK_DP) 3 else 9)
             setPadding(pad, pad, pad, pad)
-            elevation = dp(6).toFloat()
+            elevation = dp(1).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         }
 
@@ -425,7 +444,7 @@ class MenuController(
                     startEdge = edgeMargin
                     startBottom = bottomMargin
                     if (hidden) reveal()
-                    view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(110).start()
+                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(100).start()
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
 
@@ -435,7 +454,7 @@ class MenuController(
                     if (!dragging && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
                         dragging = true
                         if (expanded) collapse()
-                        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(110).start()
+                        view.animate().scaleX(1.02f).scaleY(1.02f).setDuration(100).start()
                     }
                     if (dragging) {
                         // Слева отступ растёт вправо, справа — наоборот.
