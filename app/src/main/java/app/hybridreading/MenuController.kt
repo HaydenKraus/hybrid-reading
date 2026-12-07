@@ -51,7 +51,6 @@ class MenuController(
     private data class Action(
         val icon: Int,
         val caption: String,
-        val sizeDp: Int,
         val onClick: () -> Unit,
     )
 
@@ -60,8 +59,6 @@ class MenuController(
         val params: FrameLayout.LayoutParams,
         val icon: ImageButton,
         val caption: TextView,
-        val accented: Boolean,
-        val sizeDp: Int,
     )
 
     private var rows: List<Row> = emptyList()
@@ -121,7 +118,7 @@ class MenuController(
 
     private fun updateAppearance() {
         rows.forEach { item ->
-            styleButton(item.icon, item.sizeDp, item.accented)
+            styleButton(item.icon)
             item.caption.setTextColor(appearance.foregroundColor)
             item.caption.background =
                 GradientDrawable().apply {
@@ -130,7 +127,7 @@ class MenuController(
                     setStroke(dp(1), appearance.borderColor)
                 }
         }
-        main?.let { styleButton(it, BUTTON_DP, true) }
+        main?.let { styleButton(it) }
     }
 
     private fun build() {
@@ -148,28 +145,27 @@ class MenuController(
 
         val list =
             listOf(
-                Action(R.drawable.ic_home, "Главная", BUTTON_DP) {
+                Action(R.drawable.ic_home, "Главная") {
                     collapse()
                     onHome()
                 },
-                Action(R.drawable.ic_globe, "Сайты", BUTTON_DP) {
+                Action(R.drawable.ic_globe, "Сайты") {
                     collapse()
                     onSites()
                 },
-                Action(R.drawable.ic_hide, "Скрыть блок", BUTTON_DP) {
+                Action(R.drawable.ic_hide, "Скрыть блок") {
                     collapse()
                     onHide()
                 },
-                Action(R.drawable.ic_reload, "Перезагрузить", BUTTON_DP) {
+                Action(R.drawable.ic_reload, "Перезагрузить") {
                     collapse()
                     onReload()
                 },
-                // Кнопка закладки намеренно вдвое меньше остальных.
-                Action(R.drawable.ic_star, "Закладка", BOOKMARK_DP) {
+                Action(R.drawable.ic_star, "Закладка") {
                     collapse()
                     onBookmark()
                 },
-                Action(R.drawable.ic_history, "История", BUTTON_DP) {
+                Action(R.drawable.ic_history, "История") {
                     collapse()
                     onHistory()
                 },
@@ -184,7 +180,7 @@ class MenuController(
                     setPadding(dp(10), dp(3), dp(10), dp(3))
                 }
             val icon =
-                actionButton(action.icon, action.caption, action.sizeDp).apply {
+                actionButton(action.icon, action.caption).apply {
                     setOnClickListener { action.onClick() }
                 }
             val rowView =
@@ -196,13 +192,12 @@ class MenuController(
                 }
             val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, row)
             actionList.addView(rowView, params)
-            builtRows +=
-                Row(rowView, params, icon, caption, action.icon == R.drawable.ic_reload, action.sizeDp)
+            builtRows += Row(rowView, params, icon, caption)
         }
         rows = builtRows
 
         val menuButton =
-            actionButton(R.drawable.ic_dots, "Меню", BUTTON_DP).apply {
+            actionButton(R.drawable.ic_dots, "Меню").apply {
                 elevation = dp(2).toFloat()
                 setOnTouchListener(DragListener())
             }
@@ -388,44 +383,35 @@ class MenuController(
     }
 
     /** Статический фон: один цвет или градиент из двух/трёх цветов, без постоянной анимации. */
-    private fun buttonBackground(
-        sizeDp: Int,
-        accented: Boolean,
-    ): GradientDrawable =
+    private fun buttonBackground(): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = minOf(dp(8), dp(sizeDp) / 4).toFloat()
-            if (accented && appearance.accents.size > 1) {
+            cornerRadius = dp(8).toFloat()
+            if (appearance.accents.size > 1) {
                 orientation = GradientDrawable.Orientation.TL_BR
                 colors = appearance.accents.toIntArray()
             } else {
-                setColor(if (accented) appearance.accents.first() else appearance.surfaceColor)
+                setColor(appearance.accents.first())
             }
             setStroke(dp(1), appearance.borderColor)
         }
 
-    private fun styleButton(
-        button: ImageButton,
-        sizeDp: Int,
-        accented: Boolean,
-    ) {
-        button.background = buttonBackground(sizeDp, accented)
-        button.imageTintList =
-            ColorStateList.valueOf(if (accented) appearance.accentForegroundColor else appearance.foregroundColor)
+    private fun styleButton(button: ImageButton) {
+        button.background = buttonBackground()
+        button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
     }
 
     private fun actionButton(
         icon: Int,
         description: String,
-        sizeDp: Int,
     ): ImageButton =
         ImageButton(context).apply {
             setImageResource(icon)
             contentDescription = description
-            val pad = dp(if (sizeDp <= BOOKMARK_DP) 3 else 9)
+            val pad = dp(9)
             setPadding(pad, pad, pad, pad)
             elevation = dp(1).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            layoutParams = FrameLayout.LayoutParams(size, size)
         }
 
     /** Нажатие, перетаскивание, прилипание к краю. */
@@ -497,7 +483,6 @@ class MenuController(
     companion object {
         private const val BUTTON_DP = 36
         private const val ROW_DP = 46
-        private const val BOOKMARK_DP = 18
         private const val PEEK_DP = 10
         private const val HANDLE_DP = 44
         private const val SNAP_HIDE_DP = 40

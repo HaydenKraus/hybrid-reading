@@ -169,6 +169,18 @@ private fun AppearanceColorInput(
     palette: List<Long>,
     onChange: (String) -> Unit,
 ) {
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    if (pickerOpen) {
+        ColorPickerDialog(
+            label = label,
+            initialHex = value,
+            onDismiss = { pickerOpen = false },
+            onUse = {
+                onChange(it)
+                pickerOpen = false
+            },
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
             value = value,
@@ -206,6 +218,10 @@ private fun AppearanceColorInput(
                 }
             }
         }
+        TextButton(
+            onClick = { pickerOpen = true },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label: палитра и RGB" },
+        ) { Text("Палитра и RGB") }
     }
 }
 

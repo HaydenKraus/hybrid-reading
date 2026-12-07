@@ -183,10 +183,10 @@ class MenuControllerTest {
         assertEquals(appearance.accents.single(), background.color?.defaultColor)
         assertEquals(appearance.accentForegroundColor, main.imageTintList?.defaultColor)
         assertEquals(
-            appearance.surfaceColor,
+            appearance.accents.single(),
             (found.getValue("Главная").background as GradientDrawable).color?.defaultColor,
         )
-        assertEquals(appearance.foregroundColor, found.getValue("Главная").imageTintList?.defaultColor)
+        assertEquals(appearance.accentForegroundColor, found.getValue("Главная").imageTintList?.defaultColor)
     }
 
     @Test
@@ -233,5 +233,44 @@ class MenuControllerTest {
         assertFalse(controller.isHidden())
         controller.expand(true)
         assertEquals(View.VISIBLE, buttons(parent).getValue("Главная").visibility)
+    }
+
+    @Test
+    fun allButtonsUseSelectedAccentAndCommonSizeWithoutRecreation() {
+        val (controller, parent, _) = controller()
+        controller.restore()
+        controller.expand(true)
+        val original = buttons(parent)
+        val layouts = original.mapValues { it.value.layoutParams }
+        val main = original.getValue("Меню")
+        val accents = listOf(0xFF35DFCE.toInt(), 0xFFAD7DF4.toInt(), 0xFFFF6464.toInt())
+        assertEquals(7, original.size)
+
+        for (count in 1..3) {
+            val appearance = AppAppearance(0xFF101014.toInt(), accents.take(count))
+            controller.applyAppearance(appearance)
+            val updated = buttons(parent)
+            assertTrue(controller.isExpanded())
+            updated.forEach { (name, button) ->
+                assertSame(original.getValue(name), button)
+                assertSame(layouts.getValue(name), button.layoutParams)
+                assertEquals(main.layoutParams.width, button.layoutParams.width)
+                assertEquals(main.layoutParams.height, button.layoutParams.height)
+                assertEquals(main.paddingLeft, button.paddingLeft)
+                assertEquals(main.paddingTop, button.paddingTop)
+                assertEquals(appearance.accentForegroundColor, button.imageTintList?.defaultColor)
+                val background = button.background as GradientDrawable
+                if (count == 1) {
+                    assertEquals(appearance.accents.single(), background.color?.defaultColor)
+                } else {
+                    assertArrayEquals(appearance.accents.toIntArray(), background.colors)
+                }
+            }
+            val backgrounds = updated.mapValues { it.value.background }
+            controller.applyAppearance(appearance)
+            buttons(parent).forEach { (name, button) ->
+                assertSame(backgrounds.getValue(name), button.background)
+            }
+        }
     }
 }

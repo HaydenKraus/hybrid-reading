@@ -20,8 +20,8 @@ android {
         applicationId = "app.hybridreading"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "2.1.5"
+        versionCode = 23
+        versionName = "2.1.5.1"
     }
 
     buildTypes {
@@ -58,6 +58,10 @@ android {
         // Часть тестов — на Robolectric (хранилища, ресурсы, View), остальные на чистом Kotlin.
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // repo1.maven.org возвращал HTTP 429 на GitHub CI при загрузке Android для Robolectric.
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
     }
 
     packaging {
