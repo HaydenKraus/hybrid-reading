@@ -43,6 +43,8 @@ object ProfileBackup {
             put("exportedAt", System.currentTimeMillis())
             put("sites", sites)
             put("bookmarks", bookmarks)
+            put("adBlock", AdBlock.enabled)
+            put("adBlockCosmetic", AdBlock.cosmetic)
         }.toString(2)
     }
 
@@ -94,6 +96,8 @@ object ProfileBackup {
             }
             History.replaceBookmarks(context, bookmarks)
         }
+        if (root.has("adBlock")) AdBlock.setEnabled(context, root.optBoolean("adBlock", true))
+        if (root.has("adBlockCosmetic")) AdBlock.setCosmetic(context, root.optBoolean("adBlockCosmetic", true))
         val hiddenTotal = hiddenBySite.values.sumOf { it.size }
         return "Сайтов: ${restored.size}, скрытых блоков: $hiddenTotal"
     }

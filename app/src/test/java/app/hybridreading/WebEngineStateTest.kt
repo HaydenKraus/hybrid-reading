@@ -18,6 +18,39 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class WebEngineStateTest {
     @Test
+    fun cosmeticScriptIsRestrictedToItsDocumentHost() {
+        val script = cosmeticJs(".ad{display:none!important}", "news.example")
+        assertTrue(script.contains("location.hostname.toLowerCase()!==" + jsQuote("news.example")))
+        assertTrue(script.indexOf("location.hostname") < script.indexOf("function apply()"))
+    }
+
+    @Test
+    fun navigationRefreshesCosmeticsForActualHost() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        val view = engine.createMain()
+        view.webViewClient.onPageStarted(view, "https://first.example/page", null)
+        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("first.example")))
+        view.webViewClient.onPageStarted(view, "https://second.example/redirected", null)
+        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("second.example")))
+        assertFalse(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("first.example")))
+        engine.dispose()
+    }
+
+    @Test
+    fun cosmeticRefreshStillRunsForAlreadyRegisteredDocumentHost() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        val view = engine.createMain()
+        view.loadUrl("https://example.net/")
+        engine.applyAdBlock(null)
+        view.evaluateJavascript("sentinel", null)
+        engine.applyAdBlock(null)
+        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains("ink-adblock"))
+        engine.dispose()
+    }
+
+    @Test
     fun forceReloadBypassesCacheForOneLoad() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val engine = WebEngineState(activity)

@@ -22,6 +22,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -33,7 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 internal class WebEngineState(private val context: Context) {
     @Volatile
@@ -45,6 +50,11 @@ internal class WebEngineState(private val context: Context) {
 
     @Volatile
     private var darkForced: Boolean = false
+
+    /** У основного окна и каждого попапа свой контекст сторонних запросов. */
+    private val pageHosts = ConcurrentHashMap<WebView, String>()
+    private val adBlockSignatures = mutableMapOf<WebView, Pair<String?, String>>()
+    private val adBlockHandlers = mutableMapOf<WebView, ScriptHandler>()
 
     fun applyDisplay(
         preferences: Site?,
@@ -84,6 +94,41 @@ internal class WebEngineState(private val context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Косметические правила: CSS прячет рекламные блоки. Ставим его на старте документа,
+     * иначе реклама успевает мигнуть до onPageFinished; на старых WebView остаётся обычная
+     * вставка после загрузки — она же страхует от пропущенного старта.
+     */
+    fun applyAdBlock(preferences: Site?) {
+        main?.let { applyAdBlock(it, it.url ?: preferences?.url) }
+        popup?.let { applyAdBlock(it, it.url) }
+    }
+
+    private fun applyAdBlock(
+        target: WebView,
+        url: String?,
+    ) {
+        val host = UrlTools.host(url.orEmpty())
+        val css = AdBlock.cosmeticCss(host)
+        val signature = host to css
+        // В том числе очищает таблицу стилей уже открытой страницы при выключении галочки.
+        val script = cosmeticJs(css, host)
+        target.evaluateJavascript(script, null)
+        if (adBlockSignatures[target] == signature) return
+        adBlockSignatures[target] = signature
+        adBlockHandlers.remove(target)?.remove()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(target, script, setOf("*"))
+        }.getOrNull()?.let { adBlockHandlers[target] = it }
+    }
+
+    private fun clearAdBlock(view: WebView) {
+        pageHosts.remove(view)
+        adBlockSignatures.remove(view)
+        adBlockHandlers.remove(view)?.remove()
     }
 
     /** Показать скрытый блок на 5 секунд: правило display:none перекрывается на время. */
@@ -189,6 +234,7 @@ internal class WebEngineState(private val context: Context) {
         jsQueue.clear()
         main?.let { view ->
             main = null
+            clearAdBlock(view)
             (view.parent as? ViewGroup)?.removeView(view)
             view.stopLoading()
             view.destroy()
@@ -196,6 +242,7 @@ internal class WebEngineState(private val context: Context) {
     }
 
     fun crashRenderer(view: WebView) {
+        clearAdBlock(view)
         (view.parent as? ViewGroup)?.removeView(view)
         handler.post {
             runCatching {
@@ -263,6 +310,8 @@ internal class WebEngineState(private val context: Context) {
             append(smoothJs())
             append(persistJs())
             append(hiddenCssJs(css))
+            val host = UrlTools.host(main?.url.orEmpty())
+            append(cosmeticJs(AdBlock.cosmeticCss(host), host))
             if (limitMb > 0) append(trimJs(limitMb.toLong() * 1024 * 1024))
             append("}catch(e){}})();")
             if (picking) append(PICK_JS)
@@ -385,11 +434,32 @@ internal class WebEngineState(private val context: Context) {
                 return false
             }
 
+            /**
+             * Сетевая блокировка: подчинённые запросы к рекламным доменам не уходят в сеть.
+             * Главный документ не трогаем никогда — иначе страница просто не откроется.
+             */
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? {
+                val uri = request.url ?: return null
+                val scheme = uri.scheme?.lowercase().orEmpty()
+                if (scheme != "http" && scheme != "https") return null
+                val host = uri.host ?: return null
+                if (request.isForMainFrame) {
+                    pageHosts[view] = host
+                    return null
+                }
+                return AdBlock.intercept(request, pageHosts[view])
+            }
+
             override fun onPageStarted(
                 view: WebView,
                 url: String?,
                 favicon: Bitmap?,
             ) {
+                UrlTools.host(url.orEmpty())?.let { pageHosts[view] = it }
+                applyAdBlock(view, url)
                 if (view !== main) {
                     onPopupPage(view, url)
                     return
@@ -403,6 +473,8 @@ internal class WebEngineState(private val context: Context) {
                 view: WebView,
                 url: String?,
             ) {
+                UrlTools.host(url.orEmpty())?.let { pageHosts[view] = it }
+                applyAdBlock(view, url)
                 if (view !== main) {
                     onPopupPage(view, url)
                     return
@@ -410,6 +482,7 @@ internal class WebEngineState(private val context: Context) {
                 loading = false
                 progress = 100
                 view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                AdBlock.publishCounter()
                 if (url != null && isWebUrl(url)) {
                     // Один вызов вместо четырёх: плавность, постоянное хранилище, скрытые блоки,
                     // автоочистка и режим выбора — всё в одном скрипте, меньше переходов в JS.
@@ -489,7 +562,7 @@ internal class WebEngineState(private val context: Context) {
                 resultMsg: Message,
             ): Boolean {
                 // Без жеста пользователя окна открывает только реклама — такие запросы игнорируем.
-                if (!isUserGesture && !isDialog) return false
+                if (!isUserGesture) return false
                 val popupView = WebView(context)
                 applySettings(popupView)
                 popupView.webViewClient = buildClient()
@@ -630,6 +703,7 @@ internal class WebEngineState(private val context: Context) {
      * которого уже не будет, — WebView с Activity-контекстом утёк бы навсегда.
      */
     private fun destroyLater(view: WebView) {
+        clearAdBlock(view)
         (view.parent as? ViewGroup)?.removeView(view)
         handler.post {
             runCatching {
@@ -801,6 +875,21 @@ internal fun hiddenCssJs(css: String): String =
         "if(!s){s=document.createElement('style');s.id='ink-hidden';" +
         "(document.head||document.documentElement).appendChild(s);}" +
         "s.textContent=" + jsQuote(css) + ";})();"
+
+/** Косметические правила EasyList: та же таблица стилей, отдельный id — свои блоки не задеваются. */
+internal fun cosmeticJs(
+    css: String,
+    host: String? = null,
+): String =
+    "(function(){" +
+        (host?.let { "if(location.hostname.toLowerCase()!==" + jsQuote(it.lowercase()) + "){return;}" } ?: "") +
+        "var css=" + jsQuote(css) + ";" +
+        "function apply(){var h=document.head||document.documentElement;if(!h){return false;}" +
+        "var s=document.getElementById('ink-adblock');" +
+        "if(!s){s=document.createElement('style');s.id='ink-adblock';h.appendChild(s);}" +
+        "s.textContent=css;return true;}" +
+        "if(!apply()){var o=new MutationObserver(function(){if(apply()){o.disconnect();}});" +
+        "o.observe(document,{childList:true,subtree:true});}})();"
 
 /**
  * Выбор блока: подсвечиваем элемент рамкой, отдаём селектор и описание в Kotlin и ждём решения.

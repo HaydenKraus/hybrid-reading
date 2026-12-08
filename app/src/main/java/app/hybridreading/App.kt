@@ -9,6 +9,8 @@ class App : Application() {
         super.onCreate()
         SitesStore.init(this)
         AppearanceStore.init(this)
+        // Правила блокировки рекламы читаются из ресурсов в фоне: к открытию сайта они готовы.
+        AdBlock.init(this)
         UpdateMonitor.schedule(this)
         // Недельный бэкап профиля в «Загрузки» — страховка от потери данных.
         BackupWorker.schedule(this)
