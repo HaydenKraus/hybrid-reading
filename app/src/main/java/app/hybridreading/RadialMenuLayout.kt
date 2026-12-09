@@ -1,14 +1,11 @@
 package app.hybridreading
 
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
-
-/** Two inward-facing arcs of four full-sized square touch targets. */
+/** Two inward-facing curved rows of four independent, labelled touch targets. */
 internal object RadialMenuLayout {
-    data class Target(val left: Int, val top: Int, val size: Int) {
-        val right get() = left + size
-        val bottom get() = top + size
+    data class Target(val left: Int, val top: Int, val size: Int, val height: Int = size) {
+        val width get() = size
+        val right get() = left + width
+        val bottom get() = top + height
     }
 
     data class Layout(
@@ -27,35 +24,37 @@ internal object RadialMenuLayout {
         targetSize: Int,
         preferredRadius: Int,
         leftSide: Boolean = false,
+        actionWidth: Int = targetSize,
+        actionHeight: Int = targetSize,
     ): Layout? {
-        if (targetSize <= 0) return null
-        // Slightly narrower than 45 degrees so even a 304dp-high viewport fits 48dp targets.
-        val radius = maxOf(preferredRadius, (targetSize * 184.0 / 48).roundToInt())
-        val innerRadius = (radius * 114.0 / 184).roundToInt()
+        if (targetSize <= 0 || actionWidth <= 0 || actionHeight <= 0 || actionHeight * 4 > height) return null
+        val gap = maxOf(1, targetSize / 12)
+        val minimumWidth = targetSize + actionWidth * 2 + gap * 2
+        if (minimumWidth > width) return null
+        val curve = minOf(targetSize / 2, preferredRadius / 8, width - minimumWidth).coerceAtLeast(0)
+        val step = actionHeight + minOf(gap, (height - actionHeight * 4) / 3)
+        val totalHeight = step * 3 + actionHeight
         val direction = if (leftSide) 1 else -1
+        val firstDistance = targetSize / 2 + actionWidth / 2 + gap
         val offsets =
-            listOf(innerRadius, radius).flatMap { distance ->
-                listOf(-44.0, -14.0, 14.0, 44.0).map { degrees ->
-                    val angle = Math.toRadians(degrees)
-                    direction * (cos(angle) * distance).roundToInt() to (sin(angle) * distance).roundToInt()
+            (0..1).flatMap { arc ->
+                (0..3).map { row ->
+                    val bend = if (row == 1 || row == 2) curve else 0
+                    val x = direction * (firstDistance + bend + arc * (actionWidth + gap)) - actionWidth / 2
+                    Target(x, -totalHeight / 2 + row * step, actionWidth, actionHeight)
                 }
             }
-        val half = targetSize / 2
-        val minX = minOf(0, offsets.minOf { it.first }) - half
-        val maxX = maxOf(0, offsets.maxOf { it.first }) + targetSize - half
-        val minY = offsets.minOf { it.second } - half
-        val maxY = offsets.maxOf { it.second } + targetSize - half
+        val centerOffset = Target(-targetSize / 2, -targetSize / 2, targetSize)
+        val all = offsets + centerOffset
+        val minX = all.minOf { it.left }
+        val maxX = all.maxOf { it.right }
+        val minY = all.minOf { it.top }
+        val maxY = all.maxOf { it.bottom }
         if (maxX - minX > width || maxY - minY > height) return null
         val centerX = anchorX.coerceIn(-minX, width - maxX)
         val centerY = anchorY.coerceIn(-minY, height - maxY)
-        val center = Target(centerX - half, centerY - half, targetSize)
-        val actions = offsets.map { (x, y) -> Target(centerX + x - half, centerY + y - half, targetSize) }
-        val targets = actions + center
-        for (i in targets.indices) for (j in i + 1 until targets.size) {
-            val a = targets[i]
-            val b = targets[j]
-            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) return null
-        }
-        return Layout(centerX, centerY, radius, center, actions)
+
+        fun Target.placed() = copy(left = left + centerX, top = top + centerY)
+        return Layout(centerX, centerY, firstDistance + curve, centerOffset.placed(), offsets.map { it.placed() })
     }
 }

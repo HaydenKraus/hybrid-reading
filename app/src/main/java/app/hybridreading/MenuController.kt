@@ -18,11 +18,14 @@ import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.TextView
 import android.widget.Toast
 
 /** A docked draggable button opens two inward arcs without changing its saved anchor. */
 class MenuController(private val context: Context, private val parent: FrameLayout) {
-    private var visualSize = dp(36)
+    private var visualSize = dp(48)
+    private var actionWidth = dp(100)
+    private var actionHeight = dp(76)
     private var size = dp(48)
     private var peek = dp(16)
     private val root = FrameLayout(context)
@@ -31,7 +34,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
 
     private data class Action(val id: String, val icon: Int, val caption: String, val click: () -> Unit)
 
-    private data class Item(val id: String, val target: FrameLayout, val icon: ImageButton)
+    private data class Item(val id: String, val target: FrameLayout, val icon: ImageButton, val caption: TextView)
 
     private var items: List<Item> = emptyList()
     private var main: ImageButton? = null
@@ -174,8 +177,24 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                         action.click()
                     }
                 target.tooltipText = action.caption
+                val caption =
+                    TextView(context).apply {
+                        text =
+                            when (action.id) {
+                                "protection" -> "Защита"
+                                "find" -> "Поиск"
+                                "reload" -> "Обновить"
+                                else -> action.caption
+                            }
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        maxLines = 2
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        setPadding(dp(4), 0, dp(4), 0)
+                    }
+                target.addView(caption)
                 root.addView(target)
-                Item(action.id, target, icon)
+                Item(action.id, target, icon, caption)
             }
         main = button(R.drawable.ic_dots, "Меню").apply { setOnTouchListener(DragListener()) }
         mainTarget =
@@ -216,7 +235,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         ImageButton(context).apply {
             setImageResource(icon)
             contentDescription = description
-            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             elevation = dp(1).toFloat()
             layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
         }
@@ -236,7 +255,50 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 }
             button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
         }
+        items.forEach { item ->
+            item.caption.setTextColor(appearance.foregroundColor)
+            item.caption.background =
+                GradientDrawable().apply {
+                    cornerRadius = dp(4).toFloat()
+                    setColor(appearance.background)
+                }
+        }
     }
+
+    private fun updateActionMetrics() {
+        val compact = parent.height < dp(420)
+        val textSize = if (compact) 11f else 12f
+        items.forEach { it.caption.textSize = textSize }
+        val availableWidth = ((parent.width - size - dp(32)) / 2).coerceAtLeast(size)
+        val fullLabelWidth =
+            items.maxOfOrNull {
+                kotlin.math.ceil(it.caption.paint.measureText(it.caption.text.toString())).toInt() + dp(8)
+            } ?: dp(100)
+        actionWidth = (if (compact) maxOf(dp(88), fullLabelWidth) else dp(100)).coerceAtMost(availableWidth)
+        var captionHeight = 0
+        items.forEach { item ->
+            item.caption.maxWidth = actionWidth
+            item.caption.measure(
+                View.MeasureSpec.makeMeasureSpec(actionWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            captionHeight = maxOf(captionHeight, item.caption.measuredHeight)
+            item.caption.layoutParams =
+                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                    topMargin = visualSize + dp(2)
+                }
+            item.icon.layoutParams =
+                FrameLayout.LayoutParams(visualSize, visualSize, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        }
+        actionHeight = maxOf(size, visualSize + dp(2) + captionHeight)
+    }
+
+    private fun layoutMenu(
+        anchorX: Int,
+        anchorY: Int,
+    ) = RadialMenuLayout.calculate(
+        parent.width, parent.height, anchorX, anchorY, size, dp(184), leftSide, actionWidth, actionHeight,
+    )
 
     private fun apply(cancelAnimation: Boolean = true) {
         if (!built) return
@@ -245,21 +307,22 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         val newSize = dp(48)
         if (newSize != size) {
             size = newSize
-            visualSize = dp(36)
+            visualSize = dp(48)
             peek = dp(16)
             (items.map { it.icon } + listOfNotNull(main)).forEach { icon ->
                 icon.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
-                icon.setPadding(dp(9), dp(9), dp(9), dp(9))
+                icon.setPadding(dp(12), dp(12), dp(12), dp(12))
             }
             updateAppearance()
         }
+        updateActionMetrics()
         edgeMargin = edgeMargin.coerceIn(-(size - peek), (parent.width - size).coerceAtLeast(0))
         bottomMargin = bottomMargin.coerceIn(dp(8), (parent.height - size).coerceAtLeast(dp(8)))
         val anchorX = if (leftSide) edgeMargin + size / 2 else parent.width - edgeMargin - size / 2
         val anchorY = parent.height - bottomMargin - size / 2
         val ring =
             if (expanded || closing) {
-                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(184), leftSide)
+                layoutMenu(anchorX, anchorY)
             } else {
                 null
             }
@@ -284,7 +347,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 } else {
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
-            if (slot != null) item.target.layoutParams = position(slot.left, slot.top)
+            if (slot != null) item.target.layoutParams = position(slot.left, slot.top, slot.width, slot.height)
         }
         handle?.visibility = if (hidden && !expanded) View.VISIBLE else View.GONE
         handle?.layoutParams =
@@ -300,7 +363,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     private fun position(
         left: Int,
         top: Int,
-    ) = FrameLayout.LayoutParams(size, size).apply {
+        width: Int = size,
+        height: Int = size,
+    ) = FrameLayout.LayoutParams(width, height).apply {
         gravity = Gravity.TOP or Gravity.LEFT
         leftMargin = left
         topMargin = top
@@ -321,8 +386,8 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         if (value) {
             val anchorX = if (leftSide) edgeMargin + size / 2 else parent.width - edgeMargin - size / 2
             val anchorY = parent.height - bottomMargin - size / 2
-            val layout =
-                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(184), leftSide)
+            updateActionMetrics()
+            val layout = layoutMenu(anchorX, anchorY)
             if (layout == null) {
                 Toast.makeText(
                     context,
@@ -383,9 +448,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 val slot = layout.actions[index]
                 item.target.apply {
                     translationX =
-                        if (spread == 1f) 0f else (layout.center.left - slot.left) * (1f - spread)
+                        if (spread == 1f) 0f else (layout.centerX - slot.left - slot.width / 2) * (1f - spread)
                     translationY =
-                        if (spread == 1f) 0f else (layout.center.top - slot.top) * (1f - spread)
+                        if (spread == 1f) 0f else (layout.centerY - slot.top - visualSize / 2) * (1f - spread)
                     scaleX = 0.35f + 0.65f * spread
                     scaleY = scaleX
                     alpha = spread
@@ -416,6 +481,59 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     internal fun isExpanded(): Boolean = expanded
 
     internal fun isHidden(): Boolean = hidden
+
+    /** The reading gesture wins immediately over both the timer and a running menu animation. */
+    internal fun onPageScroll() {
+        if (disposed || !built) return
+        val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        if (accessibility?.isTouchExplorationEnabled == true ||
+            mainTarget?.isAccessibilityFocused == true
+        ) {
+            return
+        }
+        cancelHide()
+        animator?.cancel()
+        cancelTransition()
+        main?.animate()?.cancel()
+        val changed = expanded
+        expanded = false
+        hidden = true
+        edgeMargin = -(size - peek)
+        main?.setImageResource(R.drawable.ic_dots)
+        main?.contentDescription = "Меню"
+        main?.tooltipText = "Меню"
+        main?.alpha = 0.75f
+        mainTarget?.contentDescription = "Меню"
+        mainTarget?.tooltipText = "Меню"
+        apply(false)
+        if (changed) onExpandedChanged(false)
+    }
+
+    /** Hit-test only actual controls, including captions and animated positions, never the clear overlay. */
+    internal fun isControlAt(
+        x: Float,
+        y: Float,
+    ): Boolean {
+        fun contains(view: View): Boolean {
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return false
+            val params = view.layoutParams as FrameLayout.LayoutParams
+            val width = params.width.toFloat()
+            val height = params.height.toFloat()
+            val left =
+                if ((params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
+                    parent.width - params.rightMargin - width
+                } else {
+                    params.leftMargin.toFloat()
+                }
+            val top = params.topMargin.toFloat()
+            val scaledLeft = left + view.translationX + width * (1f - view.scaleX) / 2
+            val scaledTop = top + view.translationY + height * (1f - view.scaleY) / 2
+            return x >= scaledLeft && x < scaledLeft + width * view.scaleX &&
+                y >= scaledTop && y < scaledTop + height * view.scaleY
+        }
+        return items.any { contains(it.target) } || mainTarget?.let { contains(it) } == true ||
+            handle?.let { contains(it) } == true
+    }
 
     internal fun hide() {
         val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager

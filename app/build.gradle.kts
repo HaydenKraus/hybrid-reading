@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -20,8 +20,8 @@ android {
         applicationId = "app.hybridreading"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "2.4.1"
+        versionCode = 29
+        versionName = "2.4.2"
     }
 
     buildTypes {

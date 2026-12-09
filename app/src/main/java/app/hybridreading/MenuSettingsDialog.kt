@@ -60,10 +60,11 @@ internal fun MenuSettingsDialog(onDismiss: () -> Unit) {
                     Text("Закрепить положение", modifier = Modifier.weight(1f))
                 }
                 Text("Автоскрытие", style = MaterialTheme.typography.titleSmall)
+                Text("При прокрутке скрывается сразу.", style = MaterialTheme.typography.bodySmall)
                 MenuPreferences.hideDelays.forEach { delay ->
                     val caption =
                         when (delay) {
-                            0L -> "Не скрывать"
+                            0L -> "Без таймера"
                             4500L -> "Через 4,5 секунды"
                             else -> "Через ${delay / 1000} секунд"
                         }
@@ -77,7 +78,10 @@ internal fun MenuSettingsDialog(onDismiss: () -> Unit) {
                         "Меню раскрывается к центру экрана.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("Название кнопки видно при долгом нажатии.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Подписи находятся под кнопками. Полное название — при долгом нажатии.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 options.order.forEachIndexed { index, id ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp),

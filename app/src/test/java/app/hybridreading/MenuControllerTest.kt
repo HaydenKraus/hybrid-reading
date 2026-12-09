@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.TextView
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,10 +19,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MenuControllerTest {
     private fun controller(): Triple<MenuController, FrameLayout, Activity> {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -168,7 +171,7 @@ class MenuControllerTest {
         val width = (640 * scale).toInt()
         val height = (312 * scale).toInt()
         parent.layout(0, 0, width, height)
-        assertTrue(menu.isExpanded())
+        assertTrue("Viewport ${parent.width}x${parent.height}, density=$scale", menu.isExpanded())
         before.forEach { (name, icon) ->
             assertSame(icon, buttons(parent).getValue(name))
             val params = (icon.parent as View).layoutParams as FrameLayout.LayoutParams
@@ -180,18 +183,28 @@ class MenuControllerTest {
     }
 
     @Test
-    fun visualCirclesStay36dpAndTouchTargets48dp() {
+    fun larger48dpCirclesHaveReadableCaptionsBelowAndIndependentTouchTargets() {
         val (menu, parent, activity) = controller()
         menu.restore()
         menu.expand(true)
         val scale = activity.resources.displayMetrics.density
         buttons(parent).values.forEach { icon ->
-            assertEquals((36 * scale).toInt(), icon.layoutParams.width)
-            assertEquals((36 * scale).toInt(), icon.layoutParams.height)
+            assertEquals((48 * scale).toInt(), icon.layoutParams.width)
+            assertEquals((48 * scale).toInt(), icon.layoutParams.height)
+            assertEquals((12 * scale).toInt(), icon.paddingLeft)
             assertEquals(GradientDrawable.OVAL, (icon.background as GradientDrawable).shape)
             val target = icon.parent as View
-            assertEquals((48 * scale).toInt(), target.layoutParams.width)
-            assertEquals((48 * scale).toInt(), target.layoutParams.height)
+            assertTrue(target.layoutParams.width >= (48 * scale).toInt())
+            assertTrue(target.layoutParams.height >= (48 * scale).toInt())
+            if (icon.contentDescription != "Закрыть меню") {
+                val caption = (target as ViewGroup).getChildAt(1) as TextView
+                assertTrue(caption.text.isNotBlank())
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, caption.importantForAccessibility)
+                val labelParams = caption.layoutParams as FrameLayout.LayoutParams
+                assertTrue(labelParams.topMargin >= icon.layoutParams.height)
+                assertTrue(labelParams.topMargin + caption.measuredHeight <= target.layoutParams.height)
+                assertTrue(caption.measuredWidth <= target.layoutParams.width)
+            }
         }
         menu.dispose()
     }
@@ -321,6 +334,49 @@ class MenuControllerTest {
         } finally {
             setter.invoke(null, previous)
         }
+    }
+
+    @Test
+    fun pageScrollHidesImmediatelyEvenWithoutTimerAndCancelsOpeningActions() {
+        val (menu, parent, activity) = controller()
+        MenuPreferences.save(activity, MenuOptions(hideDelayMillis = 0))
+        val changes = mutableListOf<Boolean>()
+        menu.onExpandedChanged = { changes += it }
+        menu.restore()
+        menu.expand(true)
+        menu.onPageScroll()
+        assertFalse(menu.isExpanded())
+        assertTrue(menu.isHidden())
+        assertFalse(parent.getChildAt(0).isClickable)
+        buttons(parent).filterKeys { it != "Меню" }.values.forEach { icon ->
+            assertEquals(View.GONE, (icon.parent as View).visibility)
+            assertFalse((icon.parent as View).isEnabled)
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertTrue(menu.isHidden())
+        assertEquals(listOf(true, false), changes)
+        menu.onPageScroll()
+        assertEquals(listOf(true, false), changes)
+        menu.reveal()
+        assertFalse(menu.isHidden())
+        menu.dispose()
+    }
+
+    @Test
+    fun controlHitTestIncludesCaptionButNotTransparentGaps() {
+        val (menu, parent, _) = controller()
+        menu.restore()
+        menu.expand(true)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val target = buttons(parent).getValue("Настройки").parent as View
+        val params = target.layoutParams as FrameLayout.LayoutParams
+        val captionX = (params.leftMargin + 1).toFloat()
+        val captionY = (params.topMargin + params.height - 1).toFloat()
+        assertTrue(menu.isControlAt(captionX, captionY))
+        assertFalse(menu.isControlAt(0f, 0f))
+        menu.onPageScroll()
+        assertFalse(menu.isControlAt(captionX, captionY))
+        menu.dispose()
     }
 
     @Test

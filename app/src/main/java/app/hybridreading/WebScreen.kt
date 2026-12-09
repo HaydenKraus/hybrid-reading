@@ -208,7 +208,7 @@ fun WebScreen(
 
     val (container, menu) =
         remember(generation) {
-            val frame = FrameLayout(context)
+            val frame = ReadingGestureFrame(context)
             val controller =
                 MenuController(context, frame).apply {
                     bind(
@@ -228,6 +228,7 @@ fun WebScreen(
                         },
                     )
                 }
+            frame.bind(webView, controller, listOf(pickerBar, findBar))
             frame.apply {
                 addView(
                     webView,
