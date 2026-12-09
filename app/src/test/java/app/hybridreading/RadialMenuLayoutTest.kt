@@ -9,13 +9,16 @@ import org.junit.Test
 class RadialMenuLayoutTest {
     @Test
     fun ringStaysInBoundsAndTouchTargetsNeverOverlapAtCornersAndDifferentDensities() {
-        for (density in listOf(1f, 1.3f, 2f, 2.625f, 3.5f)) {
-            for ((widthDp, heightDp) in listOf(360 to 640, 640 to 240, 240 to 320, 320 to 200)) {
+        for (density in listOf(1f, 1.03f, 1.3f, 2f, 2.625f, 3.5f)) {
+            for ((widthDp, heightDp) in listOf(360 to 640, 640 to 312, 360 to 304, 240 to 320)) {
                 val width = (widthDp * density).toInt()
                 val height = (heightDp * density).toInt()
                 val size = (48 * density).toInt()
-                for (x in listOf(0, width / 2, width)) for (y in listOf(0, height / 2, height)) {
-                    val ring = RadialMenuLayout.calculate(width, height, x, y, size, (82 * density).toInt())
+                for (leftSide in listOf(
+                    false,
+                    true,
+                )) for (x in listOf(0, width / 2, width)) for (y in listOf(0, height / 2, height)) {
+                    val ring = RadialMenuLayout.calculate(width, height, x, y, size, (184 * density).toInt(), leftSide)
                     assertNotNull("${widthDp}x$heightDp density$density", ring)
                     val targets = ring!!.actions + ring.center
                     assertEquals(9, targets.size)
@@ -41,13 +44,19 @@ class RadialMenuLayoutTest {
     }
 
     @Test
-    fun orderStartsAtTopAndRunsClockwise() {
-        val ring = RadialMenuLayout.calculate(360, 640, 180, 320, 48, 82)!!
-        assertEquals(ring.center.left, ring.actions[0].left)
-        assertTrue(ring.actions[0].top < ring.center.top)
-        assertTrue(ring.actions[1].left > ring.center.left && ring.actions[1].top < ring.center.top)
-        assertTrue(ring.actions[2].left > ring.center.left)
-        assertEquals(ring.center.top, ring.actions[2].top)
+    fun twoArcsRunTopToBottomAndMirrorTowardTheScreenInterior() {
+        val right = RadialMenuLayout.calculate(360, 640, 336, 320, 48, 184)!!
+        val left = RadialMenuLayout.calculate(360, 640, 24, 320, 48, 184, true)!!
+        right.actions.forEachIndexed { index, action ->
+            assertTrue(action.right <= right.center.left)
+            assertEquals(360 - action.right, left.actions[index].left)
+            assertEquals(action.top, left.actions[index].top)
+            if (index % 4 != 3) assertTrue(action.top < right.actions[index + 1].top)
+            if (index < 4) {
+                val outer = right.actions[index + 4]
+                assertTrue(outer.left < action.left)
+            }
+        }
     }
 
     @Test

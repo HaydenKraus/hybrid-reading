@@ -26,7 +26,7 @@ class MenuControllerTest {
     private fun controller(): Triple<MenuController, FrameLayout, Activity> {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val parent = FrameLayout(activity)
-        activity.setContentView(parent)
+        // Keep the explicitly measured viewport independent of Activity window traversal during idleFor.
         parent.measure(
             View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
@@ -112,6 +112,7 @@ class MenuControllerTest {
             "Настройки",
         ).forEach { caption ->
             menu.expand(true)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             buttons(parent).getValue(caption).performClick()
             assertFalse(menu.isExpanded())
         }
@@ -126,6 +127,7 @@ class MenuControllerTest {
         menu.bind(onHome = { calls++ }, onSites = {}, onHide = {})
         menu.restore()
         menu.expand(true)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         val icon = buttons(parent).getValue("Главная")
         val target = icon.parent as View
         assertEquals("Главная", target.contentDescription)
@@ -133,6 +135,7 @@ class MenuControllerTest {
         assertEquals("Главная", icon.tooltipText)
         target.performClick()
         menu.expand(true)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         icon.performClick()
         assertEquals(2, calls)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, icon.importantForAccessibility)
@@ -148,6 +151,9 @@ class MenuControllerTest {
         menu.expand(true)
         assertFalse(docked == targetPosition(icon))
         menu.expand(false)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(1080, parent.width)
+        assertEquals(1920, parent.height)
         assertEquals(docked, targetPosition(icon))
         menu.dispose()
     }
@@ -160,7 +166,7 @@ class MenuControllerTest {
         val before = buttons(parent)
         val scale = activity.resources.displayMetrics.density
         val width = (640 * scale).toInt()
-        val height = (240 * scale).toInt()
+        val height = (312 * scale).toInt()
         parent.layout(0, 0, width, height)
         assertTrue(menu.isExpanded())
         before.forEach { (name, icon) ->
@@ -246,13 +252,75 @@ class MenuControllerTest {
         menu.expand(true)
         val history = targetPosition(before.getValue("История"))
         val main = targetPosition(before.getValue("Меню"))
-        assertEquals(main.first, history.first)
+        assertTrue(history.first < main.first)
         assertTrue(history.second < main.second)
         menu.expand(false)
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertFalse(menu.isHidden())
         assertSame(before.getValue("Главная"), buttons(parent).getValue("Главная"))
         menu.dispose()
+    }
+
+    @Test
+    fun transparentRootAndRapidTogglesLeaveNoStaleTransformsOrInvisibleTargets() {
+        val (menu, parent, _) = controller()
+        menu.restore()
+        val root = parent.getChildAt(0) as ViewGroup
+        assertEquals(10, root.childCount)
+        assertEquals(null, root.background)
+        repeat(5) {
+            menu.expand(true)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(30))
+            menu.expand(false)
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        buttons(parent).filterKeys { it != "Меню" }.values.forEach { icon ->
+            val target = icon.parent as View
+            assertEquals(View.GONE, target.visibility)
+            assertFalse(target.isEnabled)
+            assertEquals(0f, target.translationX, 0.001f)
+            assertEquals(0f, target.translationY, 0.001f)
+            assertEquals(1f, target.alpha, 0.001f)
+            assertEquals(1f, target.scaleX, 0.001f)
+        }
+        menu.expand(true)
+        val openingTarget = buttons(parent).getValue("Главная").parent as View
+        assertFalse(openingTarget.isEnabled)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, openingTarget.importantForAccessibility)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        buttons(parent).values.forEach { icon ->
+            val target = icon.parent as View
+            assertEquals(View.VISIBLE, target.visibility)
+            assertEquals(0f, target.translationX, 0.001f)
+            assertEquals(0f, target.translationY, 0.001f)
+            assertEquals(1f, target.alpha, 0.001f)
+        }
+        menu.dispose()
+    }
+
+    @Test
+    fun disabledAnimationsOpenAndCloseImmediately() {
+        val previous = android.animation.ValueAnimator.getDurationScale()
+        val setter =
+            android.animation.ValueAnimator::class.java.getDeclaredMethod(
+                "setDurationScale",
+                Float::class.javaPrimitiveType,
+            )
+        setter.invoke(null, 0f)
+        try {
+            val (menu, parent, _) = controller()
+            menu.restore()
+            menu.expand(true)
+            val target = buttons(parent).getValue("Главная").parent as View
+            assertEquals(1f, target.alpha, 0.001f)
+            assertEquals(0f, target.translationX, 0.001f)
+            menu.expand(false)
+            assertEquals(View.GONE, target.visibility)
+            assertFalse(target.isEnabled)
+            menu.dispose()
+        } finally {
+            setter.invoke(null, previous)
+        }
     }
 
     @Test

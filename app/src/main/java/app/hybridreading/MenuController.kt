@@ -1,5 +1,7 @@
 package app.hybridreading
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -18,13 +20,12 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.Toast
 
-/** A docked draggable button expands into a ring without changing its saved anchor. */
+/** A docked draggable button opens two inward arcs without changing its saved anchor. */
 class MenuController(private val context: Context, private val parent: FrameLayout) {
     private var visualSize = dp(36)
     private var size = dp(48)
     private var peek = dp(16)
     private val root = FrameLayout(context)
-    private val disc = View(context)
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { if (!expanded) hide() }
 
@@ -46,6 +47,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     private var hidden = false
     private var expanded = false
     private var animator: ValueAnimator? = null
+    private var transition: ValueAnimator? = null
+    private var closing = false
+    private var activeLayout: RadialMenuLayout.Layout? = null
     private var dragging = false
     private var moved = false
     private var dragAllowed = false
@@ -137,6 +141,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         parent.removeOnLayoutChangeListener(parentLayoutListener)
         handler.removeCallbacksAndMessages(null)
         animator?.cancel()
+        cancelTransition()
         main?.animate()?.cancel()
         items.forEach { it.target.animate().cancel() }
         parent.removeView(root)
@@ -147,7 +152,6 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         root.layoutParams = FrameLayout.LayoutParams(-1, -1)
         root.clipChildren = true
         root.setOnClickListener { setExpanded(false) }
-        root.addView(disc)
         val actions =
             listOf(
                 Action("home", R.drawable.ic_home, "Главная") { onHome() },
@@ -165,6 +169,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 icon.tooltipText = action.caption
                 val target =
                     target(icon, action.caption) {
+                        if (!expanded || transition != null) return@target
                         setExpanded(false)
                         action.click()
                     }
@@ -231,16 +236,12 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 }
             button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
         }
-        disc.background =
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(appearance.surfaceColor)
-                setStroke(dp(1), appearance.borderColor)
-            }
     }
 
-    private fun apply() {
+    private fun apply(cancelAnimation: Boolean = true) {
         if (!built) return
+        val wasClosing = closing
+        if (cancelAnimation) cancelTransition()
         val newSize = dp(48)
         if (newSize != size) {
             size = newSize
@@ -257,11 +258,16 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         val anchorX = if (leftSide) edgeMargin + size / 2 else parent.width - edgeMargin - size / 2
         val anchorY = parent.height - bottomMargin - size / 2
         val ring =
-            if (expanded) {
-                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(82))
+            if (expanded || closing) {
+                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(184), leftSide)
             } else {
                 null
             }
+        activeLayout = ring
+        if (expanded && ring == null) {
+            setExpanded(false)
+            return
+        }
         mainTarget?.layoutParams =
             position(
                 ring?.center?.left ?: anchorX - size / 2, ring?.center?.top ?: anchorY - size / 2,
@@ -270,17 +276,15 @@ class MenuController(private val context: Context, private val parent: FrameLayo
             val slot = ring?.actions?.get(index)
             item.target.visibility = if (slot != null) View.VISIBLE else View.GONE
             item.icon.visibility = item.target.visibility
-            if (slot != null) item.target.layoutParams = position(slot.left, slot.top)
-        }
-        disc.visibility = if (ring != null) View.VISIBLE else View.GONE
-        if (ring != null) {
-            val extent = ring.radius + (size + 1) / 2
-            disc.layoutParams =
-                FrameLayout.LayoutParams(extent * 2, extent * 2).apply {
-                    gravity = Gravity.TOP or Gravity.LEFT
-                    leftMargin = ring.centerX - extent
-                    topMargin = ring.centerY - extent
+            item.target.isEnabled = expanded && slot != null
+            item.icon.isEnabled = item.target.isEnabled
+            item.target.importantForAccessibility =
+                if (expanded) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
+            if (slot != null) item.target.layoutParams = position(slot.left, slot.top)
         }
         handle?.visibility = if (hidden && !expanded) View.VISIBLE else View.GONE
         handle?.layoutParams =
@@ -288,8 +292,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 gravity = Gravity.TOP or if (leftSide) Gravity.LEFT else Gravity.RIGHT
                 topMargin = anchorY - (size + dp(28)) / 2
             }
-        root.isClickable = expanded
+        root.isClickable = expanded || closing
         root.requestLayout()
+        if (cancelAnimation && wasClosing && !expanded) scheduleHide()
     }
 
     private fun position(
@@ -302,8 +307,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     }
 
     private fun setExpanded(value: Boolean) {
-        if (expanded == value) return
+        if (disposed || expanded == value) return
         animator?.cancel()
+        cancelTransition()
         if (value) {
             hidden = false
             if (edgeMargin < 0) edgeMargin = dp(8)
@@ -312,32 +318,97 @@ class MenuController(private val context: Context, private val parent: FrameLayo
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
                 ?.hideSoftInputFromWindow(parent.windowToken, 0)
         }
+        if (value) {
+            val anchorX = if (leftSide) edgeMargin + size / 2 else parent.width - edgeMargin - size / 2
+            val anchorY = parent.height - bottomMargin - size / 2
+            val layout =
+                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(184), leftSide)
+            if (layout == null) {
+                Toast.makeText(
+                    context,
+                    "Для меню нужно больше места. Скройте клавиатуру или разверните окно.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                apply()
+                scheduleHide()
+                return
+            }
+        }
+        closing = !value && activeLayout != null && ValueAnimator.areAnimatorsEnabled()
         expanded = value
         main?.setImageResource(if (value) R.drawable.ic_close else R.drawable.ic_dots)
         main?.contentDescription = if (value) "Закрыть меню" else "Меню"
         main?.tooltipText = main?.contentDescription
         mainTarget?.contentDescription = main?.contentDescription
         mainTarget?.tooltipText = main?.contentDescription
-        apply()
-        if (value) {
-            items.forEach {
-                it.target.alpha = 0f
-                it.target.animate().alpha(1f).setDuration(140).start()
-            }
-            handler.postDelayed({
-                if (expanded && RadialMenuLayout.calculate(parent.width, parent.height, 0, 0, size, dp(82)) == null) {
-                    Toast.makeText(
-                        context,
-                        "Для меню нужно больше места. " +
-                            "Скройте клавиатуру или разверните окно.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }, 350)
-        } else {
-            scheduleHide()
-        }
+        apply(false)
+        if (ValueAnimator.areAnimatorsEnabled() && activeLayout != null) animateActions(value) else scheduleHide()
         onExpandedChanged(value)
+    }
+
+    private fun cancelTransition() {
+        transition?.removeAllListeners()
+        transition?.removeAllUpdateListeners()
+        transition?.cancel()
+        transition = null
+        closing = false
+        items.forEach { item ->
+            item.target.apply {
+                translationX = 0f
+                translationY = 0f
+                scaleX = 1f
+                scaleY = 1f
+                alpha = 1f
+            }
+        }
+    }
+
+    private fun animateActions(opening: Boolean) {
+        val layout = activeLayout ?: return
+        items.forEach { item ->
+            item.target.isEnabled = false
+            item.icon.isEnabled = false
+            item.target.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        val travel = if (opening) 210L else 150L
+        val stagger = if (opening) 16L else 10L
+        val total = travel + stagger * (items.size - 1)
+
+        fun frame(elapsed: Float) {
+            items.forEachIndexed { index, item ->
+                val order = if (opening) index else items.lastIndex - index
+                val progress = ((elapsed - order * stagger) / travel).coerceIn(0f, 1f)
+                val eased = 1f - (1f - progress) * (1f - progress)
+                val spread = if (opening) eased else 1f - eased
+                val slot = layout.actions[index]
+                item.target.apply {
+                    translationX =
+                        if (spread == 1f) 0f else (layout.center.left - slot.left) * (1f - spread)
+                    translationY =
+                        if (spread == 1f) 0f else (layout.center.top - slot.top) * (1f - spread)
+                    scaleX = 0.35f + 0.65f * spread
+                    scaleY = scaleX
+                    alpha = spread
+                }
+            }
+        }
+        frame(0f)
+        transition =
+            ValueAnimator.ofFloat(0f, total.toFloat()).apply {
+                duration = total
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { frame(it.animatedValue as Float) }
+                addListener(
+                    object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            cancelTransition()
+                            apply(false)
+                            if (!expanded) scheduleHide()
+                        }
+                    },
+                )
+                start()
+            }
     }
 
     internal fun expand(value: Boolean) = setExpanded(value)

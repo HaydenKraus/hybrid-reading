@@ -1,14 +1,10 @@
 package app.hybridreading
 
-import kotlin.math.PI
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
-/** Pixel geometry for eight independent square touch targets around a central target. */
+/** Two inward-facing arcs of four full-sized square touch targets. */
 internal object RadialMenuLayout {
     data class Target(val left: Int, val top: Int, val size: Int) {
         val right get() = left + size
@@ -30,26 +26,36 @@ internal object RadialMenuLayout {
         anchorY: Int,
         targetSize: Int,
         preferredRadius: Int,
+        leftSide: Boolean = false,
     ): Layout? {
         if (targetSize <= 0) return null
-        val half = (targetSize + 1) / 2
-        // A chord distance alone is insufficient: diagonally neighbouring squares must not overlap.
-        val minimumRadius = ceil(targetSize * sqrt(2.0)).toInt() + 1
-        val radius = min(preferredRadius, min(width, height) / 2 - half)
-        if (radius < minimumRadius) return null
-        val extent = radius + half
-        val centerX = anchorX.coerceIn(extent, width - extent)
-        val centerY = anchorY.coerceIn(extent, height - extent)
-        val center = Target(centerX - targetSize / 2, centerY - targetSize / 2, targetSize)
-        val actions =
-            (0 until 8).map { index ->
-                val angle = -PI / 2 + index * PI / 4
-                Target(
-                    centerX + (cos(angle) * radius).roundToInt() - targetSize / 2,
-                    centerY + (sin(angle) * radius).roundToInt() - targetSize / 2,
-                    targetSize,
-                )
+        // Slightly narrower than 45 degrees so even a 304dp-high viewport fits 48dp targets.
+        val radius = maxOf(preferredRadius, (targetSize * 184.0 / 48).roundToInt())
+        val innerRadius = (radius * 114.0 / 184).roundToInt()
+        val direction = if (leftSide) 1 else -1
+        val offsets =
+            listOf(innerRadius, radius).flatMap { distance ->
+                listOf(-44.0, -14.0, 14.0, 44.0).map { degrees ->
+                    val angle = Math.toRadians(degrees)
+                    direction * (cos(angle) * distance).roundToInt() to (sin(angle) * distance).roundToInt()
+                }
             }
+        val half = targetSize / 2
+        val minX = minOf(0, offsets.minOf { it.first }) - half
+        val maxX = maxOf(0, offsets.maxOf { it.first }) + targetSize - half
+        val minY = offsets.minOf { it.second } - half
+        val maxY = offsets.maxOf { it.second } + targetSize - half
+        if (maxX - minX > width || maxY - minY > height) return null
+        val centerX = anchorX.coerceIn(-minX, width - maxX)
+        val centerY = anchorY.coerceIn(-minY, height - maxY)
+        val center = Target(centerX - half, centerY - half, targetSize)
+        val actions = offsets.map { (x, y) -> Target(centerX + x - half, centerY + y - half, targetSize) }
+        val targets = actions + center
+        for (i in targets.indices) for (j in i + 1 until targets.size) {
+            val a = targets[i]
+            val b = targets[j]
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) return null
+        }
         return Layout(centerX, centerY, radius, center, actions)
     }
 }

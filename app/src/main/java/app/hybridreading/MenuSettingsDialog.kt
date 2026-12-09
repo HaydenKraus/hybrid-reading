@@ -72,7 +72,11 @@ internal fun MenuSettingsDialog(onDismiss: () -> Unit) {
                     }
                 }
                 Text("Порядок действий", style = MaterialTheme.typography.titleSmall)
-                Text("По часовой стрелке, начиная сверху.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Сверху вниз: сначала ближняя дуга из четырёх кнопок, затем дальняя. " +
+                        "Меню раскрывается к центру экрана.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("Название кнопки видно при долгом нажатии.", style = MaterialTheme.typography.bodySmall)
                 options.order.forEachIndexed { index, id ->
                     Row(
