@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -38,23 +36,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * История посещений и закладки: поиск по названию и адресу, переход на страницу,
- * снятие/добавление закладки, очистка истории.
+ * История посещений: поиск по названию и адресу, переход на страницу и очистка истории.
  */
 @Composable
 fun HistoryScreen(
-    bookmarksOnly: Boolean = false,
     onBack: () -> Unit,
     onOpen: (url: String, siteId: String) -> Unit,
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var bookmarks by remember { mutableStateOf(History.bookmarks(context)) }
     var entries by remember { mutableStateOf(History.list(context)) }
-    var onlyBookmarks by remember { mutableStateOf(bookmarksOnly) }
 
     fun reload() {
-        bookmarks = History.bookmarks(context)
         entries = History.list(context, query)
     }
 
@@ -65,7 +58,9 @@ fun HistoryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (onlyBookmarks) "Закладки · ${bookmarks.size}" else "История · ${entries.size}",
+                        "История · ${entries.size}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -74,16 +69,11 @@ fun HistoryScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = { onlyBookmarks = !onlyBookmarks }) {
-                        Text(if (onlyBookmarks) "История" else "Закладки")
-                    }
-                    if (!onlyBookmarks) {
-                        IconButton(onClick = {
-                            History.clear(context)
-                            reload()
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Очистить историю")
-                        }
+                    IconButton(onClick = {
+                        History.clear(context)
+                        reload()
+                    }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Очистить историю")
                     }
                 },
                 colors =
@@ -94,34 +84,20 @@ fun HistoryScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!onlyBookmarks) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        entries = History.list(context, it)
-                    },
-                    label = { Text("Поиск по истории") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    entries = History.list(context, it)
+                },
+                label = { Text("Поиск по истории") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
 
-            val bookmarkUrls = bookmarks.map { it.url }.toSet()
-            val rows =
-                if (onlyBookmarks) {
-                    bookmarks.map { History.Entry(it.url, it.title, "", 0L) }
-                } else {
-                    entries
-                }
-
-            if (rows.isEmpty()) {
+            if (entries.isEmpty()) {
                 Text(
-                    if (onlyBookmarks) {
-                        "Закладок пока нет: звёздочка в меню на странице."
-                    } else {
-                        "История пуста."
-                    },
+                    if (query.isBlank()) "История пуста." else "Ничего не найдено.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -133,7 +109,7 @@ fun HistoryScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(rows, key = { it.url }) { entry ->
+                items(entries, key = { it.url }) { entry ->
                     Row(
                         modifier =
                             Modifier
@@ -156,32 +132,6 @@ fun HistoryScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        IconButton(onClick = {
-                            History.toggleBookmark(context, entry.url, entry.title)
-                            reload()
-                        }) {
-                            if (entry.url in bookmarkUrls) {
-                                Icon(
-                                    Icons.Filled.Star,
-                                    contentDescription = "В закладках",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Text(
-                                    "☆",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (onlyBookmarks) {
-                            IconButton(onClick = {
-                                History.removeBookmark(context, entry.url)
-                                reload()
-                            }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Убрать из закладок")
-                            }
                         }
                     }
                 }

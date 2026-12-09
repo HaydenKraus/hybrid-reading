@@ -72,6 +72,8 @@ internal fun MenuSettingsDialog(onDismiss: () -> Unit) {
                     }
                 }
                 Text("Порядок действий", style = MaterialTheme.typography.titleSmall)
+                Text("По часовой стрелке, начиная сверху.", style = MaterialTheme.typography.bodySmall)
+                Text("Название кнопки видно при долгом нажатии.", style = MaterialTheme.typography.bodySmall)
                 options.order.forEachIndexed { index, id ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp),

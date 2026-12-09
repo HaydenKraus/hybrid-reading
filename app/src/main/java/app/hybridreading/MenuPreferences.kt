@@ -15,7 +15,7 @@ internal data class MenuOptions(
 )
 
 internal object MenuPreferences {
-    val defaultOrder = listOf("home", "sites", "protection", "find", "hide", "reload", "bookmark", "history")
+    val defaultOrder = listOf("home", "sites", "protection", "find", "hide", "reload", "settings", "history")
     val hideDelays = listOf(0L, 4500L, 8000L, 15000L)
     val captions =
         mapOf(
@@ -25,7 +25,7 @@ internal object MenuPreferences {
             "find" to "Найти на странице",
             "hide" to "Скрыть блок",
             "reload" to "Перезагрузить",
-            "bookmark" to "Закладка",
+            "settings" to "Настройки",
             "history" to "История",
         )
     var revision by mutableIntStateOf(0)

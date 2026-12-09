@@ -130,7 +130,7 @@ fun WebScreen(
     startUrl: String?,
     onOpenSites: () -> Unit,
     onHome: () -> Unit,
-    onBookmark: () -> Unit = {},
+    onSettings: () -> Unit = {},
     onHistory: () -> Unit = {},
     onPageSeen: (url: String, title: String) -> Unit = { _, _ -> },
     onPageTitle: (String) -> Unit,
@@ -165,20 +165,13 @@ fun WebScreen(
     var findOpen by remember(generation) { mutableStateOf(false) }
     var protectionHost by remember { mutableStateOf<String?>(null) }
     val findBar = remember(generation) { PageFindBar(context, webView) }
-    val currentUrl = engine.currentUrl ?: webView.url
-    val bookmarkRevision = History.bookmarkRevision
-    val bookmarked =
-        remember(currentUrl, bookmarkRevision, UiState.resumeTick) {
-            currentUrl?.let { History.isBookmarked(context, it) } ?: false
-        }
-
-    BackHandler(enabled = active && findOpen) { findBar.close() }
+    var menuExpanded by remember(generation) { mutableStateOf(false) }
 
     // Кнопка меню — обычный View поверх WebView в том же контейнере: Compose-оверлей
     // поверх AndroidView не рисуется, а Popup на Android 16 не получает касания.
     val openSites by rememberUpdatedState(onOpenSites)
     val goHome by rememberUpdatedState(onHome)
-    val addBookmark by rememberUpdatedState(onBookmark)
+    val openSettings by rememberUpdatedState(onSettings)
     val openHistory by rememberUpdatedState(onHistory)
 
     // Панель режима выбора блока: подсказка и выход. Обычный View — Compose поверх AndroidView не рисуется.
@@ -225,7 +218,7 @@ fun WebScreen(
                             findBar.close()
                             engine.startPicker()
                         },
-                        onBookmark = { addBookmark() },
+                        onSettings = { openSettings() },
                         onHistory = { openHistory() },
                         onReload = { engine.forceReload() },
                         onFind = { findBar.open() },
@@ -279,9 +272,13 @@ fun WebScreen(
             frame to controller
         }
 
+    BackHandler(enabled = active && (findOpen || menuExpanded)) {
+        if (menuExpanded) menu.expand(false) else findBar.close()
+    }
+
     SideEffect {
         menu.applyAppearance(appearance)
-        menu.setBookmarked(bookmarked)
+        menu.onExpandedChanged = { menuExpanded = it }
         // Свежие значения из композиции — обычные поля, чтобы не пересобирать WebView.
         engine.onPicking = { picking ->
             pickerBar.visibility = if (picking) View.VISIBLE else View.GONE
@@ -343,7 +340,10 @@ fun WebScreen(
 
     // Приоритет рендерера меняем только при смене видимости, а не на каждой рекомпозиции.
     LaunchedEffect(active, generation) {
-        if (!active) findBar.close()
+        if (!active) {
+            findBar.close()
+            menu.expand(false)
+        }
         webView.setRendererPriorityPolicy(
             if (active) WebView.RENDERER_PRIORITY_IMPORTANT else WebView.RENDERER_PRIORITY_BOUND,
             !active,

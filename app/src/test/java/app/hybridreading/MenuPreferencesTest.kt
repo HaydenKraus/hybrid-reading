@@ -14,6 +14,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class MenuPreferencesTest {
+    @Test
+    fun previousBookmarkActionIsRemovedAndSettingsIsAppendedWithoutLosingOrder() {
+        val oldOrder = listOf("history", "bookmark", "find", "home", "sites", "protection", "hide", "reload")
+        val value = MenuPreferences.normalized(MenuOptions(order = oldOrder))
+        assertEquals(oldOrder.filterNot { it == "bookmark" } + "settings", value.order)
+        assertEquals("Настройки", MenuPreferences.captions.getValue("settings"))
+    }
+
     private val context get() = ApplicationProvider.getApplicationContext<Application>()
 
     @Test

@@ -7,104 +7,62 @@ import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.Toast
 
-/**
- * Кнопка меню: перетаскивание, прилипание к краю, уход за край и столбик подписанных действий.
- *
- * Поведение:
- * - кнопку можно тянуть, после отпускания она прилипает к ближнему краю;
- * - через несколько секунд бездействия прячется за край, оставляя видимую полоску;
- * - касание полоски возвращает кнопку и раскрывает действия;
- * - подписи всегда обращены к центру экрана.
- *
- * Позиция задаётся отступами от краёв (gravity + margin), а не координатами: так кнопка
- * остаётся на месте при повороте экрана и изменении размера окна, а спрятать её можно
- * отрицательным отступом — контейнер обрезает лишнее.
- */
-class MenuController(
-    private val context: Context,
-    private val parent: FrameLayout,
-) {
-    private var visualSize = dp(BUTTON_DP)
-    private var size = dp(TOUCH_DP)
-    private var row = dp(ROW_DP)
-    private var peek = dp(PEEK_DP)
-    private var gap = dp(6)
-    private var handleWidth = dp(HANDLE_DP)
-    private var handleHeight = size + dp(28)
-
+/** A docked draggable button expands into a ring without changing its saved anchor. */
+class MenuController(private val context: Context, private val parent: FrameLayout) {
+    private var visualSize = dp(36)
+    private var size = dp(48)
+    private var peek = dp(16)
     private val root = FrameLayout(context)
-    private val actionList = FrameLayout(context)
-    private val actionScroll = ScrollView(context)
+    private val disc = View(context)
     private val handler = Handler(Looper.getMainLooper())
+    private val hideTask = Runnable { if (!expanded) hide() }
 
-    private data class Action(
-        val id: String,
-        val icon: Int,
-        val caption: String,
-        val onClick: () -> Unit,
-    )
+    private data class Action(val id: String, val icon: Int, val caption: String, val click: () -> Unit)
 
-    private class Row(
-        val id: String,
-        val view: LinearLayout,
-        val params: FrameLayout.LayoutParams,
-        val icon: ImageButton,
-        val caption: TextView,
-        val iconContainer: FrameLayout,
-    )
+    private data class Item(val id: String, val target: FrameLayout, val icon: ImageButton)
 
-    private var rows: List<Row> = emptyList()
-    private var mainParams: FrameLayout.LayoutParams? = null
+    private var items: List<Item> = emptyList()
     private var main: ImageButton? = null
-    private var mainContainer: FrameLayout? = null
+    private var mainTarget: FrameLayout? = null
     private var handle: View? = null
-    private var handleParams: FrameLayout.LayoutParams? = null
     private var built = false
+    private var disposed = false
     private var appearance = AppAppearance()
-
-    private var onHome: () -> Unit = {}
-    private var onSites: () -> Unit = {}
-    private var onHide: () -> Unit = {}
-    private var onBookmark: () -> Unit = {}
-    private var onHistory: () -> Unit = {}
-    private var onReload: () -> Unit = {}
-    private var onProtection: () -> Unit = {}
-    private var onFind: () -> Unit = {}
     private var options = MenuOptions()
-    private var bookmarked = false
-
-    /** Отступ кнопки от ближнего края (справа или слева) и от низа экрана. */
     private var edgeMargin = 0
     private var bottomMargin = 0
     private var leftSide = false
     private var hidden = false
     private var expanded = false
-
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var animator: ValueAnimator? = null
+    private var dragging = false
+    private var moved = false
+    private var dragAllowed = false
     private var downRawX = 0f
     private var downRawY = 0f
     private var startEdge = 0
     private var startBottom = 0
-    private var dragging = false
-    private var moved = false
-    private var animator: ValueAnimator? = null
-
-    private val hideTask = Runnable { if (!expanded) hide() }
-
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var onHome: () -> Unit = {}
+    private var onSites: () -> Unit = {}
+    private var onHide: () -> Unit = {}
+    private var onHistory: () -> Unit = {}
+    private var onReload: () -> Unit = {}
+    private var onProtection: () -> Unit = {}
+    private var onFind: () -> Unit = {}
+    private var onSettings: () -> Unit = {}
+    var onExpandedChanged: (Boolean) -> Unit = {}
     private val parentLayoutListener =
         View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (built && (r - l != oldR - oldL || b - t != oldB - oldT)) apply()
@@ -114,221 +72,51 @@ class MenuController(
         parent.addOnLayoutChangeListener(parentLayoutListener)
     }
 
-    fun refreshLayout() {
-        if (built) apply()
-    }
-
     fun bind(
         onHome: () -> Unit,
         onSites: () -> Unit,
         onHide: () -> Unit,
-        onBookmark: () -> Unit = {},
         onHistory: () -> Unit = {},
         onReload: () -> Unit = {},
         onProtection: () -> Unit = {},
         onFind: () -> Unit = {},
+        onSettings: () -> Unit = {},
     ) {
         this.onHome = onHome
         this.onSites = onSites
         this.onHide = onHide
-        this.onBookmark = onBookmark
         this.onHistory = onHistory
         this.onReload = onReload
         this.onProtection = onProtection
         this.onFind = onFind
+        this.onSettings = onSettings
     }
 
     fun applyPreferences() {
         val next = MenuPreferences.read(context)
-        if (options == next) return
-        val sideChanged = leftSide != next.leftSide
+        if (next == options) return
         options = next
         leftSide = next.leftSide
         if (built) {
-            rows = rows.sortedBy { next.order.indexOf(it.id) }
-            if (sideChanged || next.hideDelayMillis == 0L) reveal()
+            items = items.sortedBy { next.order.indexOf(it.id) }
+            reveal()
             apply()
             scheduleHide()
         }
     }
 
-    fun setBookmarked(value: Boolean) {
-        if (bookmarked == value) return
-        bookmarked = value
-        updateBookmark()
-    }
-
-    fun dispose() {
-        parent.removeOnLayoutChangeListener(parentLayoutListener)
-        cancelHide()
-        animator?.cancel()
-        main?.animate()?.cancel()
-        rows.forEach { it.view.animate().cancel() }
-        parent.removeView(root)
-    }
-
-    private fun updateBookmark() {
-        val bookmark = rows.firstOrNull { it.id == "bookmark" } ?: return
-        val caption = if (bookmarked) "Убрать закладку" else "Добавить закладку"
-        bookmark.caption.text = caption
-        bookmark.icon.contentDescription = caption
-        bookmark.view.contentDescription = caption
-        bookmark.icon.setImageResource(if (bookmarked) R.drawable.ic_star_filled else R.drawable.ic_star)
-    }
-
-    /** Меняем только оформление существующих View, сохраняя положение и состояние меню. */
     fun applyAppearance(appearance: AppAppearance) {
         if (this.appearance == appearance) return
         this.appearance = appearance
         if (built) updateAppearance()
     }
 
-    private fun updateAppearance() {
-        rows.forEach { item ->
-            styleButton(item.icon)
-            item.caption.setTextColor(appearance.foregroundColor)
-            item.caption.background =
-                GradientDrawable().apply {
-                    cornerRadius = dp(6).toFloat()
-                    setColor(appearance.surfaceColor)
-                    setStroke(dp(1), appearance.borderColor)
-                }
-        }
-        main?.let { styleButton(it) }
+    fun refreshLayout() {
+        if (built) apply()
     }
 
-    private fun build() {
-        built = true
-        root.layoutParams =
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        root.isClickable = false
-        root.clipChildren = true
-        actionScroll.isVerticalScrollBarEnabled = false
-        actionScroll.addView(actionList)
-        root.addView(actionScroll)
-
-        val list =
-            listOf(
-                Action("home", R.drawable.ic_home, "Главная") {
-                    collapse()
-                    onHome()
-                },
-                Action("sites", R.drawable.ic_globe, "Сайты") {
-                    collapse()
-                    onSites()
-                },
-                Action("protection", R.drawable.ic_shield, "Защита сайта") {
-                    collapse()
-                    onProtection()
-                },
-                Action("find", R.drawable.ic_search, "Найти на странице") {
-                    collapse()
-                    onFind()
-                },
-                Action("hide", R.drawable.ic_hide, "Скрыть блок") {
-                    collapse()
-                    onHide()
-                },
-                Action("reload", R.drawable.ic_reload, "Перезагрузить") {
-                    collapse()
-                    onReload()
-                },
-                Action("bookmark", R.drawable.ic_star, "Добавить закладку") {
-                    collapse()
-                    onBookmark()
-                },
-                Action("history", R.drawable.ic_history, "История") {
-                    collapse()
-                    onHistory()
-                },
-            )
-
-        val builtRows = ArrayList<Row>()
-        list.forEach { action ->
-            val caption =
-                TextView(context).apply {
-                    text = action.caption
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    isSingleLine = true
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding(dp(10), dp(3), dp(10), dp(3))
-                }
-            val icon =
-                actionButton(action.icon, action.caption).apply {
-                    setOnClickListener { action.onClick() }
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-            val iconContainer =
-                FrameLayout(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(size, size)
-                    addView(icon, FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER))
-                }
-            val rowView =
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    contentDescription = action.caption
-                    isFocusable = true
-                    setOnClickListener { action.onClick() }
-                    addView(iconContainer)
-                    addView(caption)
-                }
-            caption.setOnClickListener { rowView.performClick() }
-            caption.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, row)
-            actionList.addView(rowView, params)
-            builtRows += Row(action.id, rowView, params, icon, caption, iconContainer)
-        }
-        rows = builtRows.sortedBy { options.order.indexOf(it.id) }
-        updateBookmark()
-
-        val menuButton =
-            actionButton(R.drawable.ic_dots, "Меню").apply {
-                elevation = dp(2).toFloat()
-                setOnTouchListener(DragListener())
-                setOnClickListener { mainContainer?.performClick() }
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-        val buttonContainer =
-            FrameLayout(context).apply {
-                contentDescription = "Меню"
-                isFocusable = true
-                setOnClickListener {
-                    reveal()
-                    setExpanded(!expanded)
-                }
-                setOnTouchListener(DragListener())
-                addView(menuButton, FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER))
-            }
-        mainParams = FrameLayout.LayoutParams(size, size)
-        root.addView(buttonContainer, mainParams)
-        mainContainer = buttonContainer
-        main = menuButton
-
-        // Широкая невидимая зона у края: спрятанную кнопку проще достать.
-        val touch =
-            View(context).apply {
-                isClickable = true
-                visibility = View.GONE
-                setOnClickListener {
-                    reveal()
-                    setExpanded(true)
-                }
-            }
-        handleParams = FrameLayout.LayoutParams(handleWidth, handleHeight)
-        root.addView(touch, handleParams)
-        handle = touch
-
-        updateAppearance()
-        parent.addView(root)
-        setExpanded(false)
-    }
-
-    /** Первое размещение: сохранённое место или правый нижний угол. */
     fun restore() {
+        if (disposed) return
         if (!built) build()
         if (parent.width == 0 || parent.height == 0) {
             parent.post { restore() }
@@ -337,143 +125,231 @@ class MenuController(
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         options = MenuPreferences.read(context)
         leftSide = options.leftSide
-        rows = rows.sortedBy { options.order.indexOf(it.id) }
-        edgeMargin = prefs.getInt(KEY_EDGE, dp(16))
-        bottomMargin = prefs.getInt(KEY_BOTTOM, dp(24))
+        items = items.sortedBy { options.order.indexOf(it.id) }
+        edgeMargin = prefs.getInt("edge", dp(16))
+        bottomMargin = prefs.getInt("bottom", dp(24))
         apply()
         scheduleHide()
     }
 
-    /** Расставляет кнопку и подписи по текущим отступам. */
+    fun dispose() {
+        disposed = true
+        parent.removeOnLayoutChangeListener(parentLayoutListener)
+        handler.removeCallbacksAndMessages(null)
+        animator?.cancel()
+        main?.animate()?.cancel()
+        items.forEach { it.target.animate().cancel() }
+        parent.removeView(root)
+    }
+
+    private fun build() {
+        built = true
+        root.layoutParams = FrameLayout.LayoutParams(-1, -1)
+        root.clipChildren = true
+        root.setOnClickListener { setExpanded(false) }
+        root.addView(disc)
+        val actions =
+            listOf(
+                Action("home", R.drawable.ic_home, "Главная") { onHome() },
+                Action("sites", R.drawable.ic_globe, "Сайты") { onSites() },
+                Action("protection", R.drawable.ic_shield, "Защита сайта") { onProtection() },
+                Action("find", R.drawable.ic_search, "Найти на странице") { onFind() },
+                Action("hide", R.drawable.ic_hide, "Скрыть блок") { onHide() },
+                Action("reload", R.drawable.ic_reload, "Перезагрузить") { onReload() },
+                Action("settings", R.drawable.ic_settings, "Настройки") { onSettings() },
+                Action("history", R.drawable.ic_history, "История") { onHistory() },
+            )
+        items =
+            actions.map { action ->
+                val icon = button(action.icon, action.caption)
+                icon.tooltipText = action.caption
+                val target =
+                    target(icon, action.caption) {
+                        setExpanded(false)
+                        action.click()
+                    }
+                target.tooltipText = action.caption
+                root.addView(target)
+                Item(action.id, target, icon)
+            }
+        main = button(R.drawable.ic_dots, "Меню").apply { setOnTouchListener(DragListener()) }
+        mainTarget =
+            target(main!!, "Меню") { setExpanded(!expanded) }.apply {
+                setOnTouchListener(DragListener())
+            }
+        root.addView(mainTarget)
+        handle =
+            View(context).apply {
+                contentDescription = "Открыть меню"
+                setOnClickListener { setExpanded(true) }
+            }
+        root.addView(handle)
+        parent.addView(root)
+        updateAppearance()
+        apply()
+    }
+
+    private fun target(
+        icon: ImageButton,
+        description: String,
+        click: () -> Unit,
+    ): FrameLayout =
+        FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(size, size)
+            contentDescription = description
+            isFocusable = true
+            setOnClickListener { click() }
+            icon.setOnClickListener { performClick() }
+            icon.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(icon, FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER))
+        }
+
+    private fun button(
+        icon: Int,
+        description: String,
+    ): ImageButton =
+        ImageButton(context).apply {
+            setImageResource(icon)
+            contentDescription = description
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            elevation = dp(1).toFloat()
+            layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
+        }
+
+    private fun updateAppearance() {
+        (items.map { it.icon } + listOfNotNull(main)).forEach { button ->
+            button.background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (appearance.accents.size > 1) {
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = appearance.accents.toIntArray()
+                    } else {
+                        setColor(appearance.accents.first())
+                    }
+                    setStroke(dp(1), appearance.borderColor)
+                }
+            button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
+        }
+        disc.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(appearance.surfaceColor)
+                setStroke(dp(1), appearance.borderColor)
+            }
+    }
+
     private fun apply() {
-        val newSize = dp(TOUCH_DP)
-        if (size != newSize) {
+        if (!built) return
+        val newSize = dp(48)
+        if (newSize != size) {
             size = newSize
-            visualSize = dp(BUTTON_DP)
-            row = dp(ROW_DP)
-            peek = dp(PEEK_DP)
-            gap = dp(6)
-            handleWidth = dp(HANDLE_DP)
-            handleHeight = size + dp(28)
-            mainParams?.let {
-                it.width = size
-                it.height = size
-            }
-            main?.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
-            handleParams?.let {
-                it.width = handleWidth
-                it.height = handleHeight
-            }
-            rows.forEach { item ->
-                item.params.height = row
-                item.iconContainer.layoutParams = LinearLayout.LayoutParams(size, size)
-                item.icon.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
-                item.icon.setPadding(dp(9), dp(9), dp(9), dp(9))
+            visualSize = dp(36)
+            peek = dp(16)
+            (items.map { it.icon } + listOfNotNull(main)).forEach { icon ->
+                icon.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
+                icon.setPadding(dp(9), dp(9), dp(9), dp(9))
             }
             updateAppearance()
         }
-        rows.forEach { it.caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
-        val maxEdge = (parent.width - size).coerceAtLeast(0)
-        edgeMargin = edgeMargin.coerceIn(-(size - peek), maxEdge)
+        edgeMargin = edgeMargin.coerceIn(-(size - peek), (parent.width - size).coerceAtLeast(0))
         bottomMargin = bottomMargin.coerceIn(dp(8), (parent.height - size).coerceAtLeast(dp(8)))
-
-        mainParams?.let { params ->
-            params.gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
-            params.leftMargin = if (leftSide) edgeMargin else 0
-            params.rightMargin = if (leftSide) 0 else edgeMargin
-            params.bottomMargin = bottomMargin
-            mainContainer?.layoutParams = params
-        }
-
-        orientRows()
-        // На низком экране действия прокручиваются, не выталкивая кнопку за край.
-        val stackHeight = rows.size * row
-        val roomAbove = (parent.height - bottomMargin - size - gap).coerceAtLeast(0)
-        val roomBelow = (bottomMargin - gap).coerceAtLeast(0)
-        val openDown = roomAbove < stackHeight && roomBelow > roomAbove
-        val listHeight = minOf(stackHeight, if (openDown) roomBelow else roomAbove)
-        actionScroll.layoutParams =
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, listHeight).apply {
-                gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
-                bottomMargin =
-                    if (openDown) {
-                        this@MenuController.bottomMargin - gap - listHeight
-                    } else {
-                        this@MenuController.bottomMargin + size + gap
-                    }
-                leftMargin = if (leftSide) size + gap else 0
-                rightMargin = if (leftSide) 0 else size + gap
+        val anchorX = if (leftSide) edgeMargin + size / 2 else parent.width - edgeMargin - size / 2
+        val anchorY = parent.height - bottomMargin - size / 2
+        val ring =
+            if (expanded) {
+                RadialMenuLayout.calculate(parent.width, parent.height, anchorX, anchorY, size, dp(82))
+            } else {
+                null
             }
-
-        handleParams?.let { params ->
-            params.gravity = Gravity.BOTTOM or if (leftSide) Gravity.START else Gravity.END
-            params.leftMargin = if (leftSide) 0 else 0
-            params.rightMargin = 0
-            params.bottomMargin = bottomMargin - (handleHeight - size) / 2
-            handle?.layoutParams = params
-            handle?.visibility = if (hidden) View.VISIBLE else View.GONE
+        mainTarget?.layoutParams =
+            position(
+                ring?.center?.left ?: anchorX - size / 2, ring?.center?.top ?: anchorY - size / 2,
+            )
+        items.forEachIndexed { index, item ->
+            val slot = ring?.actions?.get(index)
+            item.target.visibility = if (slot != null) View.VISIBLE else View.GONE
+            item.icon.visibility = item.target.visibility
+            if (slot != null) item.target.layoutParams = position(slot.left, slot.top)
         }
-        rows.forEachIndexed { index, item ->
-            item.caption.maxWidth = (parent.width - size * 2 - gap).coerceAtLeast(dp(48))
-            val params = item.params
-            params.gravity = Gravity.TOP or if (leftSide) Gravity.START else Gravity.END
-            params.topMargin = index * row
-            item.view.layoutParams = params
+        disc.visibility = if (ring != null) View.VISIBLE else View.GONE
+        if (ring != null) {
+            val extent = ring.radius + (size + 1) / 2
+            disc.layoutParams =
+                FrameLayout.LayoutParams(extent * 2, extent * 2).apply {
+                    gravity = Gravity.TOP or Gravity.LEFT
+                    leftMargin = ring.centerX - extent
+                    topMargin = ring.centerY - extent
+                }
         }
+        handle?.visibility = if (hidden && !expanded) View.VISIBLE else View.GONE
+        handle?.layoutParams =
+            FrameLayout.LayoutParams(size, size + dp(28)).apply {
+                gravity = Gravity.TOP or if (leftSide) Gravity.LEFT else Gravity.RIGHT
+                topMargin = anchorY - (size + dp(28)) / 2
+            }
+        root.isClickable = expanded
         root.requestLayout()
     }
 
-    /** Иконка всегда рядом с кнопкой: справа от неё подпись левее иконки, слева — наоборот. */
-    private fun orientRows() {
-        rows.forEach { item ->
-            val rowView = item.view
-            if (rowView.childCount < 2) return@forEach
-            val first = rowView.getChildAt(0)
-            val second = rowView.getChildAt(1)
-            val iconFirst = first === item.iconContainer
-            if (iconFirst != leftSide) {
-                rowView.removeAllViews()
-                rowView.addView(second)
-                rowView.addView(first)
-            }
-        }
+    private fun position(
+        left: Int,
+        top: Int,
+    ) = FrameLayout.LayoutParams(size, size).apply {
+        gravity = Gravity.TOP or Gravity.LEFT
+        leftMargin = left
+        topMargin = top
     }
 
     private fun setExpanded(value: Boolean) {
-        expanded = value
-        actionScroll.visibility = if (value) View.VISIBLE else View.GONE
-        rows.forEach { item ->
-            item.view.visibility = if (value) View.VISIBLE else View.GONE
-            item.icon.visibility = if (value) View.VISIBLE else View.GONE
-            for (i in 0 until item.view.childCount) {
-                item.view.getChildAt(i).visibility = if (value) View.VISIBLE else View.GONE
-            }
-        }
+        if (expanded == value) return
+        animator?.cancel()
         if (value) {
+            hidden = false
+            if (edgeMargin < 0) edgeMargin = dp(8)
+            main?.alpha = 1f
             cancelHide()
-            rows.forEach { item ->
-                item.view.alpha = 0f
-                item.view.animate().alpha(1f).setDuration(140).start()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(parent.windowToken, 0)
+        }
+        expanded = value
+        main?.setImageResource(if (value) R.drawable.ic_close else R.drawable.ic_dots)
+        main?.contentDescription = if (value) "Закрыть меню" else "Меню"
+        main?.tooltipText = main?.contentDescription
+        mainTarget?.contentDescription = main?.contentDescription
+        mainTarget?.tooltipText = main?.contentDescription
+        apply()
+        if (value) {
+            items.forEach {
+                it.target.alpha = 0f
+                it.target.animate().alpha(1f).setDuration(140).start()
             }
+            handler.postDelayed({
+                if (expanded && RadialMenuLayout.calculate(parent.width, parent.height, 0, 0, size, dp(82)) == null) {
+                    Toast.makeText(
+                        context,
+                        "Для меню нужно больше места. " +
+                            "Скройте клавиатуру или разверните окно.",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }, 350)
         } else {
             scheduleHide()
         }
+        onExpandedChanged(value)
     }
 
-    private fun collapse() = setExpanded(false)
-
-    /** Раскрыть/свернуть список действий (в приложении — по нажатию кнопки). */
     internal fun expand(value: Boolean) = setExpanded(value)
 
     internal fun isExpanded(): Boolean = expanded
 
     internal fun isHidden(): Boolean = hidden
 
-    /** Уводит кнопку за ближний край: остаётся видимой полоска [PEEK_DP]. */
     internal fun hide() {
         val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         if (hidden || expanded || options.hideDelayMillis == 0L || root.findFocus() != null ||
-            accessibility?.isTouchExplorationEnabled == true || mainContainer?.isAccessibilityFocused == true
+            accessibility?.isTouchExplorationEnabled == true || mainTarget?.isAccessibilityFocused == true
         ) {
             return
         }
@@ -482,7 +358,6 @@ class MenuController(
         main?.animate()?.alpha(0.75f)?.setDuration(260)?.start()
     }
 
-    /** Возвращает кнопку из-за края. */
     internal fun reveal() {
         if (!hidden) return
         hidden = false
@@ -523,47 +398,11 @@ class MenuController(
     private fun cancelHide() = handler.removeCallbacks(hideTask)
 
     private fun save() {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_LEFT, leftSide)
-            .putInt(KEY_EDGE, if (hidden) dp(8) else edgeMargin)
-            .putInt(KEY_BOTTOM, bottomMargin)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("left", leftSide).putInt("edge", if (hidden) dp(8) else edgeMargin)
+            .putInt("bottom", bottomMargin).apply()
     }
 
-    /** Статический фон: один цвет или градиент из двух/трёх цветов, без постоянной анимации. */
-    private fun buttonBackground(): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
-            if (appearance.accents.size > 1) {
-                orientation = GradientDrawable.Orientation.TL_BR
-                colors = appearance.accents.toIntArray()
-            } else {
-                setColor(appearance.accents.first())
-            }
-            setStroke(dp(1), appearance.borderColor)
-        }
-
-    private fun styleButton(button: ImageButton) {
-        button.background = buttonBackground()
-        button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
-    }
-
-    private fun actionButton(
-        icon: Int,
-        description: String,
-    ): ImageButton =
-        ImageButton(context).apply {
-            setImageResource(icon)
-            contentDescription = description
-            val pad = dp(9)
-            setPadding(pad, pad, pad, pad)
-            elevation = dp(1).toFloat()
-            layoutParams = FrameLayout.LayoutParams(visualSize, visualSize)
-        }
-
-    /** Нажатие, перетаскивание, прилипание к краю. */
     @SuppressLint("ClickableViewAccessibility")
     private inner class DragListener : View.OnTouchListener {
         override fun onTouch(
@@ -577,41 +416,29 @@ class MenuController(
                     downRawY = event.rawY
                     dragging = false
                     moved = false
+                    dragAllowed = !expanded
                     startEdge = edgeMargin
                     startBottom = bottomMargin
                     if (hidden) reveal()
-                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(100).start()
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
-
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
                     if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) moved = true
-                    if (!options.locked && !dragging &&
-                        (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)
-                    ) {
-                        dragging = true
-                        if (expanded) collapse()
-                        view.animate().scaleX(1.02f).scaleY(1.02f).setDuration(100).start()
-                    }
+                    if (dragAllowed && !options.locked && !dragging && moved) dragging = true
                     if (dragging) {
-                        // Слева отступ растёт вправо, справа — наоборот.
                         edgeMargin = startEdge + dx.toInt() * if (leftSide) 1 else -1
                         bottomMargin = startBottom - dy.toInt()
                         apply()
                     }
                 }
-
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
                     if (dragging) {
-                        // Пересчитываем отступ уже в системе нового края.
                         val leftPx = if (leftSide) edgeMargin else parent.width - size - edgeMargin
                         leftSide = leftPx + size / 2 < parent.width / 2
                         edgeMargin = if (leftSide) leftPx else parent.width - size - leftPx
-                        if (edgeMargin < dp(SNAP_HIDE_DP)) {
-                            // Подвели к краю — убираем за край, оставляя полоску.
+                        if (edgeMargin < dp(40) && options.hideDelayMillis != 0L) {
                             hidden = true
                             slideTo(-(size - peek))
                             main?.animate()?.alpha(0.75f)?.setDuration(260)?.start()
@@ -625,6 +452,7 @@ class MenuController(
                         view.performClick()
                     }
                     dragging = false
+                    parent.requestDisallowInterceptTouchEvent(false)
                 }
             }
             return true
@@ -634,15 +462,6 @@ class MenuController(
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
     companion object {
-        private const val BUTTON_DP = 36
-        private const val TOUCH_DP = 48
-        private const val ROW_DP = 50
-        private const val PEEK_DP = 16
-        private const val HANDLE_DP = 48
-        private const val SNAP_HIDE_DP = 40
         private const val PREFS = "menu_button_v2"
-        private const val KEY_LEFT = "left"
-        private const val KEY_EDGE = "edge"
-        private const val KEY_BOTTOM = "bottom"
     }
 }

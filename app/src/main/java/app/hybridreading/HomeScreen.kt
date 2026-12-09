@@ -11,7 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,8 +72,9 @@ fun HomeScreen(
     onContinue: (ReadingState.Recent) -> Unit,
     onAddSite: (url: String, title: String?, limitMb: Int, zoom: Int, dark: Boolean) -> String?,
     onHistory: () -> Unit,
-    onBookmarks: () -> Unit,
     onMenu: () -> Unit,
+    openSettings: Boolean = false,
+    onSettingsOpened: () -> Unit = {},
     checkUpdatesOnOpen: Boolean = false,
     onUpdatesOpened: () -> Unit = {},
 ) {
@@ -88,11 +87,6 @@ fun HomeScreen(
         }
     var addOpen by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    // Пересчитывается при возврате в приложение и после импорта профиля.
-    val bookmarkCount =
-        remember(UiState.resumeTick, message, History.bookmarkRevision) {
-            History.bookmarks(context).size
-        }
     var update by remember { mutableStateOf<UpdateChecker.Check?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var pendingRelease by remember { mutableStateOf<UpdateChecker.Release?>(null) }
@@ -155,6 +149,13 @@ fun HomeScreen(
             settingsOpen = true
             onUpdatesOpened()
             checkForUpdates()
+        }
+    }
+
+    LaunchedEffect(openSettings) {
+        if (openSettings) {
+            settingsOpen = true
+            onSettingsOpened()
         }
     }
 
@@ -562,52 +563,21 @@ fun HomeScreen(
                     }
                 }
 
-                item("library") {
+                item("history") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "Библиотека",
+                                "История чтения",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val stacked = maxWidth < 300.dp || LocalDensity.current.fontScale > 1.3f
-                                if (stacked) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(
-                                            onClick = onHistory,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = MaterialTheme.shapes.medium,
-                                        ) { Text("История") }
-                                        FilledTonalButton(
-                                            onClick = onBookmarks,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = MaterialTheme.shapes.medium,
-                                        ) { Text(if (bookmarkCount > 0) "Закладки ($bookmarkCount)" else "Закладки") }
-                                    }
-                                } else {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(
-                                            onClick = onHistory,
-                                            modifier = Modifier.weight(1f),
-                                            shape = MaterialTheme.shapes.medium,
-                                        ) { Text("История") }
-                                        FilledTonalButton(
-                                            onClick = onBookmarks,
-                                            modifier = Modifier.weight(1f),
-                                            shape = MaterialTheme.shapes.medium,
-                                        ) { Text(if (bookmarkCount > 0) "Закладки ($bookmarkCount)" else "Закладки") }
-                                    }
-                                }
-                            }
+                            FilledTonalButton(
+                                onClick = onHistory,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                            ) { Text("Открыть историю") }
                             Text(
-                                if (bookmarkCount > 0) {
-                                    "В закладках $bookmarkCount ${pages(
-                                        bookmarkCount,
-                                    )}. Звезда в меню на странице добавляет и убирает."
-                                } else {
-                                    "Звезда в меню на странице добавляет закладку — потом они открываются здесь."
-                                },
+                                "Найдите ранее открытую страницу по названию или адресу.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -759,16 +729,4 @@ private fun adBlockSummary(): String {
     val network = if (AdBlock.enabled) "$rules сетевых" else "сетевая блокировка выключена"
     val cosmetic = if (AdBlock.cosmetic) "${stats.cosmeticRules} косметических" else "скрытие выключено"
     return "Правил: $network, $cosmetic$tail"
-}
-
-/** «страница / страницы / страниц». */
-private fun pages(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> "страниц"
-        mod10 == 1 -> "страница"
-        mod10 in 2..4 -> "страницы"
-        else -> "страниц"
-    }
 }

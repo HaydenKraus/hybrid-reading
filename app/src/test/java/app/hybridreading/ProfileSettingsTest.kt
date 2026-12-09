@@ -27,6 +27,17 @@ class ProfileSettingsTest {
     }
 
     @Test
+    fun hiddenLegacyBookmarksSurviveProfileRoundTrip() {
+        val legacy = listOf(History.Bookmark("https://example.com/chapter", "Legacy bookmark"))
+        History.replaceBookmarks(context, legacy)
+        val exported = ProfileBackup.buildJson(context)
+        History.replaceBookmarks(context, emptyList())
+        ProfileBackup.restore(context, exported)
+        assertEquals(legacy, History.bookmarks(context))
+        assertFalse(MenuPreferences.read(context).order.contains("bookmark"))
+    }
+
+    @Test
     fun profileRestoresPermanentProtectionAndMenuButNotTemporaryOverrides() {
         val policy = AdBlockSiteStore.Policy(network = false, cosmetic = true)
         AdBlockSiteStore.setPolicy(context, "example.com", policy)
