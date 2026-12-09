@@ -109,14 +109,18 @@ internal class WebEngineState(private val context: Context) {
     private fun applyAdBlock(
         target: WebView,
         url: String?,
+        inject: Boolean = true,
+        newDocument: Boolean = false,
     ) {
         val host = UrlTools.host(url.orEmpty())
         val css = AdBlock.cosmeticCss(host)
         val signature = host to css
-        // В том числе очищает таблицу стилей уже открытой страницы при выключении галочки.
+        val changed = adBlockSignatures[target] != signature
+        if (!changed && !newDocument) return
         val script = cosmeticJs(css, host)
-        target.evaluateJavascript(script, null)
-        if (adBlockSignatures[target] == signature) return
+        // Settings changes update this document; navigation gets one fallback at page finish.
+        if (inject) target.evaluateJavascript(script, null)
+        if (!changed) return
         adBlockSignatures[target] = signature
         adBlockHandlers.remove(target)?.remove()
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
@@ -145,6 +149,12 @@ internal class WebEngineState(private val context: Context) {
     }
 
     var onTitle: (String) -> Unit = {}
+
+    var currentUrl by mutableStateOf<String?>(null)
+        private set
+
+    var documentRevision by mutableStateOf(0)
+        private set
 
     /** Заголовок текущей страницы: нужен истории, когда onReceivedTitle приходит с опозданием. */
     @Volatile
@@ -223,6 +233,7 @@ internal class WebEngineState(private val context: Context) {
 
     /** Освобождаем актуальный WebView, включая созданный после падения рендерера. */
     fun dispose() {
+        AdBlockSiteStore.clearTemporaryOverrides()
         closePopup()
         cancelChooser()
         pendingPermission?.deny()
@@ -310,8 +321,6 @@ internal class WebEngineState(private val context: Context) {
             append(smoothJs())
             append(persistJs())
             append(hiddenCssJs(css))
-            val host = UrlTools.host(main?.url.orEmpty())
-            append(cosmeticJs(AdBlock.cosmeticCss(host), host))
             if (limitMb > 0) append(trimJs(limitMb.toLong() * 1024 * 1024))
             append("}catch(e){}})();")
             if (picking) append(PICK_JS)
@@ -459,11 +468,13 @@ internal class WebEngineState(private val context: Context) {
                 favicon: Bitmap?,
             ) {
                 UrlTools.host(url.orEmpty())?.let { pageHosts[view] = it }
-                applyAdBlock(view, url)
+                applyAdBlock(view, url, inject = false)
                 if (view !== main) {
                     onPopupPage(view, url)
                     return
                 }
+                currentUrl = url
+                AdBlockSiteStore.leaveSite(UrlTools.host(url.orEmpty()))
                 error = null
                 progress = 0
                 loading = true
@@ -474,11 +485,13 @@ internal class WebEngineState(private val context: Context) {
                 url: String?,
             ) {
                 UrlTools.host(url.orEmpty())?.let { pageHosts[view] = it }
-                applyAdBlock(view, url)
+                applyAdBlock(view, url, newDocument = true)
                 if (view !== main) {
                     onPopupPage(view, url)
                     return
                 }
+                currentUrl = url
+                documentRevision++
                 loading = false
                 progress = 100
                 view.settings.cacheMode = WebSettings.LOAD_DEFAULT
@@ -493,6 +506,14 @@ internal class WebEngineState(private val context: Context) {
                         view.evaluateJavascript("window.scrollTo(0, ${y.toInt()})", null)
                     }
                 }
+            }
+
+            override fun doUpdateVisitedHistory(
+                view: WebView,
+                url: String?,
+                isReload: Boolean,
+            ) {
+                if (view === main) currentUrl = url
             }
 
             override fun onRenderProcessGone(

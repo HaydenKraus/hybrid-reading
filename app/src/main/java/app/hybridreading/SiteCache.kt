@@ -7,10 +7,12 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Данные одного сайта: сколько занимают, очистка кэша глав и полная очистка.
@@ -147,12 +149,30 @@ object SiteCache {
         }
 
         var scriptStarted = false
+        val pageHost = AtomicReference(UrlTools.host(url))
         view.webViewClient =
             object : WebViewClient() {
+                override fun onPageStarted(
+                    v: WebView,
+                    pageUrl: String?,
+                    favicon: android.graphics.Bitmap?,
+                ) {
+                    pageHost.set(UrlTools.host(pageUrl.orEmpty()))
+                }
+
+                override fun shouldInterceptRequest(
+                    v: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? {
+                    if (request.isForMainFrame) pageHost.set(request.url?.host)
+                    return AdBlock.intercept(request, pageHost.get())
+                }
+
                 override fun onPageFinished(
                     v: WebView,
                     pageUrl: String?,
                 ) {
+                    pageHost.set(UrlTools.host(pageUrl.orEmpty()))
                     if (finished || scriptStarted) return
                     scriptStarted = true
                     v.evaluateJavascript(script) {

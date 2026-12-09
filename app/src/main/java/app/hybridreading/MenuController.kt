@@ -7,11 +7,13 @@ import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -36,12 +38,13 @@ class MenuController(
     private val context: Context,
     private val parent: FrameLayout,
 ) {
-    private val size = dp(BUTTON_DP)
-    private val row = dp(ROW_DP)
-    private val peek = dp(PEEK_DP)
-    private val gap = dp(6)
-    private val handleWidth = dp(HANDLE_DP)
-    private val handleHeight = size + dp(28)
+    private var visualSize = dp(BUTTON_DP)
+    private var size = dp(TOUCH_DP)
+    private var row = dp(ROW_DP)
+    private var peek = dp(PEEK_DP)
+    private var gap = dp(6)
+    private var handleWidth = dp(HANDLE_DP)
+    private var handleHeight = size + dp(28)
 
     private val root = FrameLayout(context)
     private val actionList = FrameLayout(context)
@@ -49,21 +52,25 @@ class MenuController(
     private val handler = Handler(Looper.getMainLooper())
 
     private data class Action(
+        val id: String,
         val icon: Int,
         val caption: String,
         val onClick: () -> Unit,
     )
 
     private class Row(
+        val id: String,
         val view: LinearLayout,
         val params: FrameLayout.LayoutParams,
         val icon: ImageButton,
         val caption: TextView,
+        val iconContainer: FrameLayout,
     )
 
     private var rows: List<Row> = emptyList()
     private var mainParams: FrameLayout.LayoutParams? = null
     private var main: ImageButton? = null
+    private var mainContainer: FrameLayout? = null
     private var handle: View? = null
     private var handleParams: FrameLayout.LayoutParams? = null
     private var built = false
@@ -75,6 +82,10 @@ class MenuController(
     private var onBookmark: () -> Unit = {}
     private var onHistory: () -> Unit = {}
     private var onReload: () -> Unit = {}
+    private var onProtection: () -> Unit = {}
+    private var onFind: () -> Unit = {}
+    private var options = MenuOptions()
+    private var bookmarked = false
 
     /** Отступ кнопки от ближнего края (справа или слева) и от низа экрана. */
     private var edgeMargin = 0
@@ -89,9 +100,23 @@ class MenuController(
     private var startEdge = 0
     private var startBottom = 0
     private var dragging = false
+    private var moved = false
     private var animator: ValueAnimator? = null
 
     private val hideTask = Runnable { if (!expanded) hide() }
+
+    private val parentLayoutListener =
+        View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (built && (r - l != oldR - oldL || b - t != oldB - oldT)) apply()
+        }
+
+    init {
+        parent.addOnLayoutChangeListener(parentLayoutListener)
+    }
+
+    fun refreshLayout() {
+        if (built) apply()
+    }
 
     fun bind(
         onHome: () -> Unit,
@@ -100,6 +125,8 @@ class MenuController(
         onBookmark: () -> Unit = {},
         onHistory: () -> Unit = {},
         onReload: () -> Unit = {},
+        onProtection: () -> Unit = {},
+        onFind: () -> Unit = {},
     ) {
         this.onHome = onHome
         this.onSites = onSites
@@ -107,6 +134,46 @@ class MenuController(
         this.onBookmark = onBookmark
         this.onHistory = onHistory
         this.onReload = onReload
+        this.onProtection = onProtection
+        this.onFind = onFind
+    }
+
+    fun applyPreferences() {
+        val next = MenuPreferences.read(context)
+        if (options == next) return
+        val sideChanged = leftSide != next.leftSide
+        options = next
+        leftSide = next.leftSide
+        if (built) {
+            rows = rows.sortedBy { next.order.indexOf(it.id) }
+            if (sideChanged || next.hideDelayMillis == 0L) reveal()
+            apply()
+            scheduleHide()
+        }
+    }
+
+    fun setBookmarked(value: Boolean) {
+        if (bookmarked == value) return
+        bookmarked = value
+        updateBookmark()
+    }
+
+    fun dispose() {
+        parent.removeOnLayoutChangeListener(parentLayoutListener)
+        cancelHide()
+        animator?.cancel()
+        main?.animate()?.cancel()
+        rows.forEach { it.view.animate().cancel() }
+        parent.removeView(root)
+    }
+
+    private fun updateBookmark() {
+        val bookmark = rows.firstOrNull { it.id == "bookmark" } ?: return
+        val caption = if (bookmarked) "Убрать закладку" else "Добавить закладку"
+        bookmark.caption.text = caption
+        bookmark.icon.contentDescription = caption
+        bookmark.view.contentDescription = caption
+        bookmark.icon.setImageResource(if (bookmarked) R.drawable.ic_star_filled else R.drawable.ic_star)
     }
 
     /** Меняем только оформление существующих View, сохраняя положение и состояние меню. */
@@ -145,27 +212,35 @@ class MenuController(
 
         val list =
             listOf(
-                Action(R.drawable.ic_home, "Главная") {
+                Action("home", R.drawable.ic_home, "Главная") {
                     collapse()
                     onHome()
                 },
-                Action(R.drawable.ic_globe, "Сайты") {
+                Action("sites", R.drawable.ic_globe, "Сайты") {
                     collapse()
                     onSites()
                 },
-                Action(R.drawable.ic_hide, "Скрыть блок") {
+                Action("protection", R.drawable.ic_shield, "Защита сайта") {
+                    collapse()
+                    onProtection()
+                },
+                Action("find", R.drawable.ic_search, "Найти на странице") {
+                    collapse()
+                    onFind()
+                },
+                Action("hide", R.drawable.ic_hide, "Скрыть блок") {
                     collapse()
                     onHide()
                 },
-                Action(R.drawable.ic_reload, "Перезагрузить") {
+                Action("reload", R.drawable.ic_reload, "Перезагрузить") {
                     collapse()
                     onReload()
                 },
-                Action(R.drawable.ic_star, "Закладка") {
+                Action("bookmark", R.drawable.ic_star, "Добавить закладку") {
                     collapse()
                     onBookmark()
                 },
-                Action(R.drawable.ic_history, "История") {
+                Action("history", R.drawable.ic_history, "История") {
                     collapse()
                     onHistory()
                 },
@@ -177,32 +252,60 @@ class MenuController(
                 TextView(context).apply {
                     text = action.caption
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
                     setPadding(dp(10), dp(3), dp(10), dp(3))
                 }
             val icon =
                 actionButton(action.icon, action.caption).apply {
                     setOnClickListener { action.onClick() }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            val iconContainer =
+                FrameLayout(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(size, size)
+                    addView(icon, FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER))
                 }
             val rowView =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(icon)
+                    contentDescription = action.caption
+                    isFocusable = true
+                    setOnClickListener { action.onClick() }
+                    addView(iconContainer)
                     addView(caption)
                 }
+            caption.setOnClickListener { rowView.performClick() }
+            caption.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, row)
             actionList.addView(rowView, params)
-            builtRows += Row(rowView, params, icon, caption)
+            builtRows += Row(action.id, rowView, params, icon, caption, iconContainer)
         }
-        rows = builtRows
+        rows = builtRows.sortedBy { options.order.indexOf(it.id) }
+        updateBookmark()
 
         val menuButton =
             actionButton(R.drawable.ic_dots, "Меню").apply {
                 elevation = dp(2).toFloat()
                 setOnTouchListener(DragListener())
+                setOnClickListener { mainContainer?.performClick() }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        val buttonContainer =
+            FrameLayout(context).apply {
+                contentDescription = "Меню"
+                isFocusable = true
+                setOnClickListener {
+                    reveal()
+                    setExpanded(!expanded)
+                }
+                setOnTouchListener(DragListener())
+                addView(menuButton, FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER))
             }
         mainParams = FrameLayout.LayoutParams(size, size)
-        root.addView(menuButton, mainParams)
+        root.addView(buttonContainer, mainParams)
+        mainContainer = buttonContainer
         main = menuButton
 
         // Широкая невидимая зона у края: спрятанную кнопку проще достать.
@@ -232,7 +335,9 @@ class MenuController(
             return
         }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        leftSide = prefs.getBoolean(KEY_LEFT, false)
+        options = MenuPreferences.read(context)
+        leftSide = options.leftSide
+        rows = rows.sortedBy { options.order.indexOf(it.id) }
         edgeMargin = prefs.getInt(KEY_EDGE, dp(16))
         bottomMargin = prefs.getInt(KEY_BOTTOM, dp(24))
         apply()
@@ -241,6 +346,33 @@ class MenuController(
 
     /** Расставляет кнопку и подписи по текущим отступам. */
     private fun apply() {
+        val newSize = dp(TOUCH_DP)
+        if (size != newSize) {
+            size = newSize
+            visualSize = dp(BUTTON_DP)
+            row = dp(ROW_DP)
+            peek = dp(PEEK_DP)
+            gap = dp(6)
+            handleWidth = dp(HANDLE_DP)
+            handleHeight = size + dp(28)
+            mainParams?.let {
+                it.width = size
+                it.height = size
+            }
+            main?.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
+            handleParams?.let {
+                it.width = handleWidth
+                it.height = handleHeight
+            }
+            rows.forEach { item ->
+                item.params.height = row
+                item.iconContainer.layoutParams = LinearLayout.LayoutParams(size, size)
+                item.icon.layoutParams = FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER)
+                item.icon.setPadding(dp(9), dp(9), dp(9), dp(9))
+            }
+            updateAppearance()
+        }
+        rows.forEach { it.caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) }
         val maxEdge = (parent.width - size).coerceAtLeast(0)
         edgeMargin = edgeMargin.coerceIn(-(size - peek), maxEdge)
         bottomMargin = bottomMargin.coerceIn(dp(8), (parent.height - size).coerceAtLeast(dp(8)))
@@ -250,7 +382,7 @@ class MenuController(
             params.leftMargin = if (leftSide) edgeMargin else 0
             params.rightMargin = if (leftSide) 0 else edgeMargin
             params.bottomMargin = bottomMargin
-            main?.layoutParams = params
+            mainContainer?.layoutParams = params
         }
 
         orientRows()
@@ -282,6 +414,7 @@ class MenuController(
             handle?.visibility = if (hidden) View.VISIBLE else View.GONE
         }
         rows.forEachIndexed { index, item ->
+            item.caption.maxWidth = (parent.width - size * 2 - gap).coerceAtLeast(dp(48))
             val params = item.params
             params.gravity = Gravity.TOP or if (leftSide) Gravity.START else Gravity.END
             params.topMargin = index * row
@@ -297,7 +430,7 @@ class MenuController(
             if (rowView.childCount < 2) return@forEach
             val first = rowView.getChildAt(0)
             val second = rowView.getChildAt(1)
-            val iconFirst = first.contentDescription != null
+            val iconFirst = first === item.iconContainer
             if (iconFirst != leftSide) {
                 rowView.removeAllViews()
                 rowView.addView(second)
@@ -311,6 +444,7 @@ class MenuController(
         actionScroll.visibility = if (value) View.VISIBLE else View.GONE
         rows.forEach { item ->
             item.view.visibility = if (value) View.VISIBLE else View.GONE
+            item.icon.visibility = if (value) View.VISIBLE else View.GONE
             for (i in 0 until item.view.childCount) {
                 item.view.getChildAt(i).visibility = if (value) View.VISIBLE else View.GONE
             }
@@ -337,7 +471,12 @@ class MenuController(
 
     /** Уводит кнопку за ближний край: остаётся видимой полоска [PEEK_DP]. */
     internal fun hide() {
-        if (hidden || expanded) return
+        val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        if (hidden || expanded || options.hideDelayMillis == 0L || root.findFocus() != null ||
+            accessibility?.isTouchExplorationEnabled == true || mainContainer?.isAccessibilityFocused == true
+        ) {
+            return
+        }
         hidden = true
         slideTo(-(size - peek))
         main?.animate()?.alpha(0.75f)?.setDuration(260)?.start()
@@ -367,8 +506,18 @@ class MenuController(
 
     private fun scheduleHide() {
         cancelHide()
-        if (hidden) return
-        handler.postDelayed(hideTask, HIDE_DELAY)
+        if (hidden || expanded || options.hideDelayMillis == 0L) return
+        val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        if (accessibility?.isTouchExplorationEnabled == true) return
+        val delay =
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                accessibility?.getRecommendedTimeoutMillis(
+                    options.hideDelayMillis.toInt(), AccessibilityManager.FLAG_CONTENT_CONTROLS,
+                )?.toLong() ?: options.hideDelayMillis
+            } else {
+                options.hideDelayMillis
+            }
+        handler.postDelayed(hideTask, delay)
     }
 
     private fun cancelHide() = handler.removeCallbacks(hideTask)
@@ -411,7 +560,7 @@ class MenuController(
             val pad = dp(9)
             setPadding(pad, pad, pad, pad)
             elevation = dp(1).toFloat()
-            layoutParams = FrameLayout.LayoutParams(size, size)
+            layoutParams = FrameLayout.LayoutParams(visualSize, visualSize)
         }
 
     /** Нажатие, перетаскивание, прилипание к краю. */
@@ -427,6 +576,7 @@ class MenuController(
                     downRawX = event.rawX
                     downRawY = event.rawY
                     dragging = false
+                    moved = false
                     startEdge = edgeMargin
                     startBottom = bottomMargin
                     if (hidden) reveal()
@@ -437,7 +587,10 @@ class MenuController(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
+                    if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) moved = true
+                    if (!options.locked && !dragging &&
+                        (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)
+                    ) {
                         dragging = true
                         if (expanded) collapse()
                         view.animate().scaleX(1.02f).scaleY(1.02f).setDuration(100).start()
@@ -468,8 +621,8 @@ class MenuController(
                         }
                         apply()
                         save()
-                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        setExpanded(!expanded)
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
+                        view.performClick()
                     }
                     dragging = false
                 }
@@ -482,11 +635,11 @@ class MenuController(
 
     companion object {
         private const val BUTTON_DP = 36
-        private const val ROW_DP = 46
-        private const val PEEK_DP = 10
-        private const val HANDLE_DP = 44
+        private const val TOUCH_DP = 48
+        private const val ROW_DP = 50
+        private const val PEEK_DP = 16
+        private const val HANDLE_DP = 48
         private const val SNAP_HIDE_DP = 40
-        private const val HIDE_DELAY = 4500L
         private const val PREFS = "menu_button_v2"
         private const val KEY_LEFT = "left"
         private const val KEY_EDGE = "edge"

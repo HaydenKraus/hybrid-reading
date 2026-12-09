@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -161,6 +162,18 @@ fun WebScreen(
             }
         }
 
+    var findOpen by remember(generation) { mutableStateOf(false) }
+    var protectionHost by remember { mutableStateOf<String?>(null) }
+    val findBar = remember(generation) { PageFindBar(context, webView) }
+    val currentUrl = engine.currentUrl ?: webView.url
+    val bookmarkRevision = History.bookmarkRevision
+    val bookmarked =
+        remember(currentUrl, bookmarkRevision, UiState.resumeTick) {
+            currentUrl?.let { History.isBookmarked(context, it) } ?: false
+        }
+
+    BackHandler(enabled = active && findOpen) { findBar.close() }
+
     // Кнопка меню — обычный View поверх WebView в том же контейнере: Compose-оверлей
     // поверх AndroidView не рисуется, а Popup на Android 16 не получает касания.
     val openSites by rememberUpdatedState(onOpenSites)
@@ -208,10 +221,18 @@ fun WebScreen(
                     bind(
                         onHome = { goHome() },
                         onSites = { openSites() },
-                        onHide = { engine.startPicker() },
+                        onHide = {
+                            findBar.close()
+                            engine.startPicker()
+                        },
                         onBookmark = { addBookmark() },
                         onHistory = { openHistory() },
                         onReload = { engine.forceReload() },
+                        onFind = { findBar.open() },
+                        onProtection = {
+                            val address = engine.currentUrl ?: webView.url ?: engine.site?.url.orEmpty()
+                            protectionHost = UrlTools.host(address)
+                        },
                     )
                 }
             frame.apply {
@@ -229,6 +250,29 @@ fun WebScreen(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                     ).apply { topMargin = context.dp(8) },
                 )
+                addView(
+                    findBar,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+
+                fun insetForSearch() {
+                    val params = webView.layoutParams as FrameLayout.LayoutParams
+                    val margin = if (findBar.visibility == View.VISIBLE) findBar.height else 0
+                    if (params.topMargin != margin) {
+                        params.topMargin = margin
+                        webView.layoutParams = params
+                    }
+                }
+                findBar.onOpenChanged = { opened ->
+                    findOpen = opened
+                    if (opened) engine.stopPicker()
+                    insetForSearch()
+                    findBar.post { insetForSearch() }
+                }
+                findBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> insetForSearch() }
                 // Позицию кнопки восстанавливаем, когда контейнер уже измерился.
                 post { controller.restore() }
             }
@@ -237,6 +281,7 @@ fun WebScreen(
 
     SideEffect {
         menu.applyAppearance(appearance)
+        menu.setBookmarked(bookmarked)
         // Свежие значения из композиции — обычные поля, чтобы не пересобирать WebView.
         engine.onPicking = { picking ->
             pickerBar.visibility = if (picking) View.VISIBLE else View.GONE
@@ -271,12 +316,23 @@ fun WebScreen(
     val adBlockReady = AdBlock.ready
     val adBlockOn = AdBlock.enabled
     val adBlockCosmetic = AdBlock.cosmetic
+    val siteProtectionRevision = AdBlockSiteStore.revision
 
-    LaunchedEffect(site.id, adBlockReady, adBlockOn, adBlockCosmetic, generation) {
+    LaunchedEffect(site.id, adBlockReady, adBlockOn, adBlockCosmetic, siteProtectionRevision, generation) {
         engine.applyAdBlock(site)
     }
 
+    val menuPreferencesRevision = MenuPreferences.revision
+    LaunchedEffect(menuPreferencesRevision, generation) { menu.applyPreferences() }
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration.fontScale, configuration.densityDpi, configuration.orientation, generation) {
+        menu.refreshLayout()
+        findBar.updateConfiguration(configuration)
+    }
+    LaunchedEffect(engine.documentRevision, generation) { findBar.refreshDocument() }
+
     LaunchedEffect(appearance, generation) {
+        findBar.applyAppearance(appearance)
         pickerBar.setBackgroundColor(appearance.surfaceColor)
         (pickerBar.getChildAt(0) as android.widget.TextView).setTextColor(appearance.foregroundColor)
         (pickerBar.getChildAt(1) as android.widget.Button).apply {
@@ -287,6 +343,7 @@ fun WebScreen(
 
     // Приоритет рендерера меняем только при смене видимости, а не на каждой рекомпозиции.
     LaunchedEffect(active, generation) {
+        if (!active) findBar.close()
         webView.setRendererPriorityPolicy(
             if (active) WebView.RENDERER_PRIORITY_IMPORTANT else WebView.RENDERER_PRIORITY_BOUND,
             !active,
@@ -332,6 +389,14 @@ fun WebScreen(
         }
     }
 
+    DisposableEffect(findBar) {
+        onDispose { findBar.dispose() }
+    }
+
+    DisposableEffect(menu) {
+        onDispose { menu.dispose() }
+    }
+
     DisposableEffect(engine) {
         onDispose {
             if (WebHolder.engineRef === engine) {
@@ -347,6 +412,16 @@ fun WebScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        protectionHost?.let { host ->
+            SiteProtectionDialog(
+                host = host,
+                onDismiss = { protectionHost = null },
+                onReload = {
+                    protectionHost = null
+                    engine.forceReload()
+                },
+            )
+        }
         // key(generation): после краша рендерера container новый, и AndroidView должен подхватить именно его.
         key(generation) {
             AndroidView(factory = { container }, modifier = Modifier.fillMaxSize())

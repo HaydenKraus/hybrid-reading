@@ -25,20 +25,24 @@ class WebEngineStateTest {
     }
 
     @Test
-    fun navigationRefreshesCosmeticsForActualHost() {
+    fun navigationTracksActualDocumentAndSingleCosmeticFallback() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val engine = WebEngineState(activity)
         val view = engine.createMain()
         view.webViewClient.onPageStarted(view, "https://first.example/page", null)
-        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("first.example")))
+        assertEquals("https://first.example/page", engine.currentUrl)
         view.webViewClient.onPageStarted(view, "https://second.example/redirected", null)
-        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("second.example")))
-        assertFalse(shadowOf(view).lastEvaluatedJavascript.contains(jsQuote("first.example")))
+        view.webViewClient.onPageFinished(view, "https://second.example/redirected")
+        assertEquals("https://second.example/redirected", engine.currentUrl)
+        assertEquals(1, engine.documentRevision)
+        assertFalse(engine.pageReadyScript().contains("ink-adblock"))
+        view.webViewClient.doUpdateVisitedHistory(view, "https://second.example/chapter#next", false)
+        assertEquals("https://second.example/chapter#next", engine.currentUrl)
         engine.dispose()
     }
 
     @Test
-    fun cosmeticRefreshStillRunsForAlreadyRegisteredDocumentHost() {
+    fun unchangedSettingsDoNotResendCosmeticStyles() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val engine = WebEngineState(activity)
         val view = engine.createMain()
@@ -46,7 +50,7 @@ class WebEngineStateTest {
         engine.applyAdBlock(null)
         view.evaluateJavascript("sentinel", null)
         engine.applyAdBlock(null)
-        assertTrue(shadowOf(view).lastEvaluatedJavascript.contains("ink-adblock"))
+        assertEquals("sentinel", shadowOf(view).lastEvaluatedJavascript)
         engine.dispose()
     }
 

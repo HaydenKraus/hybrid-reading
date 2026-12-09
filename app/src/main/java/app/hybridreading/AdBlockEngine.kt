@@ -158,17 +158,21 @@ internal class AdBlockEngine private constructor(
         ): Boolean = SiteDomains.sameSite(a, b)
 
         fun parse(lines: Sequence<String>): AdBlockEngine {
+            // Preserve support for once-consumed sequences; production uses reopenable assets instead.
+            val buffered = usefulLines(lines).toList()
+            return parseSources { buffered.asSequence() }
+        }
+
+        /** Two bounded passes: collect only badfilter keys, then build rules directly from reopened files. */
+        fun parseSources(openLines: () -> Sequence<String>): AdBlockEngine {
             val hosts = HashMap<String, MutableList<NetworkRule>>()
             val tokens = HashMap<String, MutableList<NetworkRule>>()
             val unindexed = ArrayList<NetworkRule>()
             val generic = ArrayList<CosmeticRule>()
             val cosmetic = HashMap<String, MutableList<CosmeticRule>>()
             val pageExceptions = ArrayList<PageException>()
-            val input =
-                lines.map { it.trim() }
-                    .filter { it.isNotEmpty() && !it.startsWith('!') && !it.startsWith('[') }.toList()
             val disabled =
-                input.filter { it.contains("badfilter") }.mapNotNull { line ->
+                usefulLines(openLines()).filter { it.contains("badfilter") }.mapNotNull { line ->
                     val dollar = line.lastIndexOf('$')
                     if (dollar < 0) return@mapNotNull null
                     val options = line.substring(dollar + 1).split(',')
@@ -180,7 +184,9 @@ internal class AdBlockEngine private constructor(
             var pathCount = 0
             var cosmeticCount = 0
             var skipped = 0
-            for (line in input) {
+            var lineCount = 0
+            for (line in usefulLines(openLines())) {
+                lineCount++
                 if (line in disabled) continue
                 val marker = if (line.contains("#@#")) "#@#" else "##"
                 val cut = line.indexOf(marker)
@@ -342,9 +348,12 @@ internal class AdBlockEngine private constructor(
                 generic,
                 cosmetic,
                 pageExceptions,
-                Stats(input.size, hostCount, pathCount, cosmeticCount, skipped),
+                Stats(lineCount, hostCount, pathCount, cosmeticCount, skipped),
             )
         }
+
+        private fun usefulLines(lines: Sequence<String>): Sequence<String> =
+            lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith('!') && !it.startsWith('[') }
 
         private fun parseDomains(
             raw: String,

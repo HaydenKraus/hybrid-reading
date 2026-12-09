@@ -29,6 +29,10 @@ object ProfileBackup {
             )
         }
         val bookmarks = JSONArray()
+        val protection = JSONObject()
+        AdBlockSiteStore.policies().forEach { (host, policy) ->
+            protection.put(host, JSONObject().put("network", policy.network).put("cosmetic", policy.cosmetic))
+        }
         History.bookmarks(context).forEach { bookmark ->
             bookmarks.put(
                 JSONObject().apply {
@@ -45,6 +49,8 @@ object ProfileBackup {
             put("bookmarks", bookmarks)
             put("adBlock", AdBlock.enabled)
             put("adBlockCosmetic", AdBlock.cosmetic)
+            put("siteProtection", protection)
+            put("menu", MenuPreferences.exportJson(context))
         }.toString(2)
     }
 
@@ -98,6 +104,19 @@ object ProfileBackup {
         }
         if (root.has("adBlock")) AdBlock.setEnabled(context, root.optBoolean("adBlock", true))
         if (root.has("adBlockCosmetic")) AdBlock.setCosmetic(context, root.optBoolean("adBlockCosmetic", true))
+        root.optJSONObject("siteProtection")?.let { protection ->
+            val policies = HashMap<String, AdBlockSiteStore.Policy>()
+            protection.keys().forEach { host ->
+                protection.optJSONObject(host)?.let { item ->
+                    policies[host] =
+                        AdBlockSiteStore.Policy(
+                            item.optBoolean("network", true), item.optBoolean("cosmetic", true),
+                        )
+                }
+            }
+            AdBlockSiteStore.replacePolicies(context, policies)
+        }
+        root.optJSONObject("menu")?.let { MenuPreferences.restoreJson(context, it) }
         val hiddenTotal = hiddenBySite.values.sumOf { it.size }
         return "Сайтов: ${restored.size}, скрытых блоков: $hiddenTotal"
     }

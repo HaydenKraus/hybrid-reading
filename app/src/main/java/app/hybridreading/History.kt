@@ -1,6 +1,9 @@
 package app.hybridreading
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * История посещений и закладки.
@@ -13,6 +16,9 @@ object History {
     private const val KEY_HISTORY = "items"
     private const val KEY_BOOKMARKS = "bookmarks"
     private const val MAX = 500
+
+    var bookmarkRevision by mutableIntStateOf(0)
+        private set
 
     data class Entry(val url: String, val title: String, val siteId: String, val time: Long)
 
@@ -121,5 +127,6 @@ object History {
             .edit()
             .putString(KEY_BOOKMARKS, text)
             .apply()
+        bookmarkRevision++
     }
 }

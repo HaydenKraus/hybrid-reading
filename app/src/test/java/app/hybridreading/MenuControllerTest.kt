@@ -2,11 +2,13 @@ package app.hybridreading
 
 import android.app.Activity
 import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ScrollView
+import android.widget.TextView
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,12 +18,28 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** Кнопка меню: три действия, раскрытие и колбэки. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MenuControllerTest {
+    @Test
+    fun parentResizeShrinksOpenActionListWithoutAnotherUserAction() {
+        val (controller, parent, _) = controller()
+        controller.restore()
+        controller.expand(true)
+        val root = parent.getChildAt(0) as ViewGroup
+        val scroll = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<ScrollView>().single()
+        val fullHeight = scroll.layoutParams.height
+        parent.layout(0, 0, 1080, 250)
+        assertTrue(controller.isExpanded())
+        assertTrue(scroll.layoutParams.height in 1 until fullHeight)
+        controller.dispose()
+    }
+
     private fun controller(): Triple<MenuController, FrameLayout, Activity> {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val parent = FrameLayout(activity)
@@ -54,7 +72,10 @@ class MenuControllerTest {
         controller.restore()
         val names = buttons(parent).keys
         assertEquals(
-            setOf("Меню", "Главная", "Сайты", "Скрыть блок", "Перезагрузить", "Закладка", "История"),
+            setOf(
+                "Меню", "Главная", "Сайты", "Скрыть блок", "Перезагрузить", "Добавить закладку", "История",
+                "Защита сайта", "Найти на странице",
+            ),
             names,
         )
     }
@@ -112,7 +133,7 @@ class MenuControllerTest {
         found.getValue("Главная").performClick()
         found.getValue("Сайты").performClick()
         found.getValue("Скрыть блок").performClick()
-        found.getValue("Закладка").performClick()
+        found.getValue("Добавить закладку").performClick()
         found.getValue("История").performClick()
         found.getValue("Перезагрузить").performClick()
 
@@ -244,7 +265,7 @@ class MenuControllerTest {
         val layouts = original.mapValues { it.value.layoutParams }
         val main = original.getValue("Меню")
         val accents = listOf(0xFF35DFCE.toInt(), 0xFFAD7DF4.toInt(), 0xFFFF6464.toInt())
-        assertEquals(7, original.size)
+        assertEquals(9, original.size)
 
         for (count in 1..3) {
             val appearance = AppAppearance(0xFF101014.toInt(), accents.take(count))
@@ -272,5 +293,109 @@ class MenuControllerTest {
                 assertSame(backgrounds.getValue(name), button.background)
             }
         }
+    }
+
+    @Test
+    fun captionAndWholeRowPerformTheSameActionAndMainHasAccessibleClick() {
+        val (controller, parent, _) = controller()
+        var calls = 0
+        controller.bind(onHome = { calls++ }, onSites = {}, onHide = {})
+        controller.restore()
+        val main = buttons(parent).getValue("Меню")
+        main.performClick()
+        assertTrue(controller.isExpanded())
+        val icon = buttons(parent).getValue("Главная")
+        val row = icon.parent.parent as ViewGroup
+        val caption = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<TextView>().single()
+        caption.performClick()
+        assertEquals(1, calls)
+        controller.expand(true)
+        row.performClick()
+        assertEquals(2, calls)
+        assertFalse(controller.isExpanded())
+    }
+
+    @Test
+    fun visibleButtonsRemain36dpAndTheirContainersProvide48dpTargets() {
+        val (controller, parent, activity) = controller()
+        controller.restore()
+        val scale = activity.resources.displayMetrics.density
+        buttons(parent).values.forEach { button ->
+            assertEquals((36 * scale).toInt(), button.layoutParams.width)
+            assertEquals((36 * scale).toInt(), button.layoutParams.height)
+            val target = button.parent as View
+            assertTrue(target.layoutParams.width >= (48 * scale).toInt())
+            assertTrue(target.layoutParams.height >= (48 * scale).toInt())
+        }
+    }
+
+    @Test
+    fun protectionAndFindCallbacksAndBookmarkStateAreAvailableWithoutRebuilding() {
+        val (controller, parent, _) = controller()
+        var protection = 0
+        var find = 0
+        controller.bind(onHome = {}, onSites = {}, onHide = {}, onProtection = { protection++ }, onFind = { find++ })
+        controller.restore()
+        val bookmark = buttons(parent).getValue("Добавить закладку")
+        buttons(parent).getValue("Защита сайта").performClick()
+        buttons(parent).getValue("Найти на странице").performClick()
+        controller.setBookmarked(true)
+        assertSame(bookmark, buttons(parent).getValue("Убрать закладку"))
+        controller.setBookmarked(false)
+        assertSame(bookmark, buttons(parent).getValue("Добавить закладку"))
+        assertEquals(1, protection)
+        assertEquals(1, find)
+    }
+
+    @Test
+    fun disabledAutohideStaysVisibleAndReorderingKeepsViews() {
+        val (controller, parent, activity) = controller()
+        controller.restore()
+        val before = buttons(parent)
+        MenuPreferences.save(
+            activity,
+            MenuOptions(order = MenuPreferences.defaultOrder.reversed(), hideDelayMillis = 0),
+        )
+        controller.applyPreferences()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertFalse(controller.isHidden())
+        before.forEach { (name, button) -> assertSame(button, buttons(parent).getValue(name)) }
+        val first = before.getValue("История").parent.parent as View
+        val last = before.getValue("Главная").parent.parent as View
+        assertEquals(0, (first.layoutParams as FrameLayout.LayoutParams).topMargin)
+        assertTrue((last.layoutParams as FrameLayout.LayoutParams).topMargin > 0)
+        controller.dispose()
+    }
+
+    @Test
+    fun draggingDoesNotOpenTheMenuAndLockedMenuDoesNotMove() {
+        val (controller, parent, activity) = controller()
+        controller.restore()
+        val main = buttons(parent).getValue("Меню")
+
+        fun drag() {
+            listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP).forEachIndexed {
+                    index,
+                    action,
+                ->
+                val event = MotionEvent.obtain(0, index * 100L, action, 100f + index * 100f, 100f, 0)
+                main.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        drag()
+        assertFalse(controller.isExpanded())
+        MenuPreferences.save(activity, MenuOptions(locked = true, hideDelayMillis = 0))
+        controller.applyPreferences()
+        val layout = (main.parent as View).layoutParams as FrameLayout.LayoutParams
+        val oldBottom = layout.bottomMargin
+        val oldLeft = layout.leftMargin
+        val oldRight = layout.rightMargin
+        drag()
+        assertFalse(controller.isExpanded())
+        assertEquals(oldBottom, layout.bottomMargin)
+        assertEquals(oldLeft, layout.leftMargin)
+        assertEquals(oldRight, layout.rightMargin)
+        controller.dispose()
     }
 }

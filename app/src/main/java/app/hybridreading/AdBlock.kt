@@ -9,6 +9,7 @@ import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.ByteArrayInputStream
@@ -50,6 +51,12 @@ internal object AdBlock {
     var stats by mutableStateOf<AdBlockEngine.Stats?>(null)
         private set
 
+    var loadError by mutableStateOf<String?>(null)
+        private set
+
+    var journalRevision by mutableIntStateOf(0)
+        private set
+
     @Volatile
     private var engineRef: AdBlockEngine? = null
 
@@ -57,17 +64,17 @@ internal object AdBlock {
     private var loading = false
 
     private val blocked = AtomicInteger(0)
-    private val firstLoad = CountDownLatch(1)
-    private val cssCache =
-        object : LinkedHashMap<String?, String>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String?, String>): Boolean = size > 16
-        }
+
+    @Volatile private var firstLoad = CountDownLatch(1)
+    private val cssCache = AdBlockCssCache()
+    private val journal = AdBlockJournal()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val publish = Runnable { publishCounter() }
 
     @Volatile private var networkEnabled = true
 
     fun init(context: Context) {
+        AdBlockSiteStore.init(context)
         val stored = prefs(context)
         enabled = stored.getBoolean(KEY_ENABLED, true)
         networkEnabled = enabled
@@ -110,25 +117,38 @@ internal object AdBlock {
     fun prepare(context: Context) {
         if (engineRef != null || loading) return
         loading = true
+        loadError = null
+        val latch = CountDownLatch(1)
+        firstLoad = latch
         val assets = context.applicationContext.assets
         thread(name = "adblock-load", isDaemon = true) {
             runCatching {
                 // Bundled advertising and tracking filters share one immutable engine.
                 val files = assets.list(DIR).orEmpty().filter { it.endsWith(".txt") }.sorted()
-                val lines =
-                    files.flatMap { name ->
-                        assets.open("$DIR/$name").bufferedReader().useLines { it.toList() }
-                    }
                 SiteDomains.registrableDomain("example.com")
-                AdBlockEngine.parse(lines.asSequence())
+                check(files.isNotEmpty()) { "Bundled filter files are missing" }
+                AdBlockEngine.parseSources {
+                    sequence {
+                        for (name in files) {
+                            assets.open("$DIR/$name").bufferedReader().use { reader ->
+                                while (true) {
+                                    val line = reader.readLine() ?: break
+                                    yield(line)
+                                }
+                            }
+                        }
+                    }
+                }
             }.onSuccess { parsed ->
                 engineRef = parsed
                 mainHandler.post {
                     stats = parsed.stats
                     ready = true
                 }
+            }.onFailure {
+                mainHandler.post { loadError = "Не удалось загрузить правила. Попробуйте ещё раз." }
             }
-            firstLoad.countDown()
+            latch.countDown()
             loading = false
         }
     }
@@ -144,8 +164,9 @@ internal object AdBlock {
         pageHost: String?,
         resourceType: String? = null,
         requestUrl: String? = null,
+        siteHost: String? = pageHost,
     ): Boolean {
-        if (!networkEnabled) return false
+        if (!networkEnabled || !AdBlockSiteStore.policy(siteHost).network) return false
         // Callbacks run off the UI thread: don't let a restored page bypass the first list load.
         if (engineRef == null && loading && Looper.myLooper() != Looper.getMainLooper()) {
             try {
@@ -158,6 +179,7 @@ internal object AdBlock {
         val engine = engineRef ?: return false
         if (!engine.shouldBlock(host, path, pageHost, resourceType, requestUrl)) return false
         blocked.incrementAndGet()
+        journal.record(siteHost, host, resourceType)
         // Coalesce updates, including ads loaded after onPageFinished and service-worker requests.
         mainHandler.removeCallbacks(publish)
         mainHandler.postDelayed(publish, 250)
@@ -177,7 +199,17 @@ internal object AdBlock {
         // In subframes the Referer is a better initiator than the top-level page. SW may omit both.
         val initiator = referrer?.let { UrlTools.host(it) }?.takeIf { it.isNotEmpty() } ?: pageHost
         val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
-        if (!shouldBlock(host, path, initiator, AdBlockRequest.resourceType(headers), uri.toString())) return null
+        if (!shouldBlock(
+                host,
+                path,
+                initiator,
+                AdBlockRequest.resourceType(headers),
+                uri.toString(),
+                siteHost = pageHost ?: initiator,
+            )
+        ) {
+            return null
+        }
         return WebResourceResponse(
             "text/plain",
             "utf-8",
@@ -192,19 +224,26 @@ internal object AdBlock {
     fun publishCounter() {
         val value = blocked.get()
         if (blockedTotal != value) blockedTotal = value
+        journalRevision++
     }
 
     fun resetCounter() {
         blocked.set(0)
+        journal.clear()
         publishCounter()
     }
 
     /** Косметический CSS для страницы этого сайта; пусто, если галочка снята. */
     fun cosmeticCss(host: String?): String {
-        if (!cosmetic) return ""
+        if (!cosmetic || !AdBlockSiteStore.policy(host).cosmetic) return ""
         val engine = engineRef ?: return ""
-        return synchronized(cssCache) { cssCache.getOrPut(host) { engine.cosmeticCss(host) } }
+        val key = host?.lowercase()?.trimEnd('.')
+        return cssCache.getOrPut(key) { engine.cosmeticCss(key) }
     }
+
+    fun siteBlocked(host: String): Int = journal.count(host)
+
+    fun recentBlocked(host: String): List<AdBlockJournal.Entry> = journal.recent(host)
 
     private fun prefs(context: Context): SharedPreferences =
         prefs ?: context.applicationContext

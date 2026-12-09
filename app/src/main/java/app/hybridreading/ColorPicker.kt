@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package app.hybridreading
 
 import androidx.compose.foundation.Canvas
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -164,19 +167,21 @@ internal fun ColorPickerDialog(
                         fromHsv(newSaturation = newSaturation, newBrightness = newBrightness)
                     }
                     Text("Оттенок", style = MaterialTheme.typography.labelLarge)
-                    Box(
-                        Modifier.fillMaxWidth().height(12.dp).background(
-                            Brush.horizontalGradient(
-                                (0..6).map { Color(pickerColor(it * 60f, 1f, 1f)) },
-                            ),
-                            RoundedCornerShape(4.dp),
-                        ),
-                    )
                     Slider(
                         value = hue,
                         onValueChange = { fromHsv(newHue = it) },
                         valueRange = 0f..360f,
                         modifier = Modifier.semantics { contentDescription = "$label: оттенок" },
+                        track = {
+                            Box(
+                                Modifier.fillMaxWidth().height(12.dp).background(
+                                    Brush.horizontalGradient(
+                                        (0..6).map { Color(pickerColor(it * 60f, 1f, 1f)) },
+                                    ),
+                                    RoundedCornerShape(4.dp),
+                                ),
+                            )
+                        },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("R", "G", "B").forEachIndexed { index, name ->

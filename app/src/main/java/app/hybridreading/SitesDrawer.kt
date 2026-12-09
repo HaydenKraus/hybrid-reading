@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 
 package app.hybridreading
 
@@ -6,6 +6,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -454,7 +456,10 @@ internal fun SiteEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новый сайт" else "Правка сайта") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = {
@@ -518,17 +523,16 @@ internal fun SiteEditorDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(listOf(0, 100), listOf(200, 500)).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { option ->
-                                    FilterChip(
-                                        selected = limitMb == option,
-                                        onClick = { limitMb = option },
-                                        label = { Text(if (option == 0) "Выкл" else "$option МБ") },
-                                    )
-                                }
-                            }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(0, 100, 200, 500).forEach { option ->
+                            FilterChip(
+                                selected = limitMb == option,
+                                onClick = { limitMb = option },
+                                label = { Text(if (option == 0) "Выкл" else "$option МБ") },
+                            )
                         }
                     }
                 }
@@ -539,17 +543,16 @@ internal fun SiteEditorDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(listOf(90, 100, 110), listOf(120, 130, 150)).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { option ->
-                                    FilterChip(
-                                        selected = zoom == option,
-                                        onClick = { zoom = option },
-                                        label = { Text("$option %") },
-                                    )
-                                }
-                            }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(90, 100, 110, 120, 130, 150).forEach { option ->
+                            FilterChip(
+                                selected = zoom == option,
+                                onClick = { zoom = option },
+                                label = { Text("$option %") },
+                            )
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
