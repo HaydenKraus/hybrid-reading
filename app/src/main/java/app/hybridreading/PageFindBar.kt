@@ -2,7 +2,6 @@ package app.hybridreading
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -189,12 +188,9 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
         query.setHintTextColor(appearance.foregroundColor)
         count.setTextColor(appearance.foregroundColor)
         listOf(previous, next, close).forEach { button ->
-            button.setTextColor(appearance.foregroundColor)
-            button.background =
-                GradientDrawable().apply {
-                    setColor(appearance.surfaceColor)
-                    cornerRadius = context.dp(8).toFloat()
-                }
+            button.setTextColor(appearance.accentForegroundColor)
+            button.backgroundTintList = null
+            button.background = appearance.buttonBackground(resources.displayMetrics.density, icon = true)
         }
     }
 

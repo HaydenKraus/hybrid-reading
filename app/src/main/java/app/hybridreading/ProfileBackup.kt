@@ -51,6 +51,16 @@ object ProfileBackup {
             put("adBlockCosmetic", AdBlock.cosmetic)
             put("siteProtection", protection)
             put("menu", MenuPreferences.exportJson(context))
+            put(
+                "appearance",
+                JSONObject().apply {
+                    val appearance = AppearanceStore.appearance.value
+                    put("background", appearance.background)
+                    put("accents", JSONArray(appearance.accents))
+                    put("mode", appearance.mode.name)
+                    put("buttonShape", appearance.buttonShape.name)
+                },
+            )
         }.toString(2)
     }
 
@@ -117,6 +127,29 @@ object ProfileBackup {
             AdBlockSiteStore.replacePolicies(context, policies)
         }
         root.optJSONObject("menu")?.let { MenuPreferences.restoreJson(context, it) }
+        root.optJSONObject("appearance")?.let { item ->
+            val defaults = AppAppearance()
+            val colors = item.optJSONArray("accents")
+            val accents =
+                if (colors != null && colors.length() in 1..3) {
+                    (0 until colors.length()).map { colors.optInt(it, defaults.accents.first()) }
+                } else {
+                    defaults.accents
+                }
+            val fallbackMode =
+                if (item.has("background") || item.has("accents")) AppearanceMode.CUSTOM else defaults.mode
+            AppearanceStore.save(
+                context,
+                AppAppearance(
+                    background = item.optInt("background", defaults.background),
+                    accents = accents,
+                    mode = AppearanceMode.entries.firstOrNull { it.name == item.optString("mode") } ?: fallbackMode,
+                    buttonShape =
+                        ButtonShape.entries.firstOrNull { it.name == item.optString("buttonShape") }
+                            ?: defaults.buttonShape,
+                ),
+            )
+        }
         val hiddenTotal = hiddenBySite.values.sumOf { it.size }
         return "Сайтов: ${restored.size}, скрытых блоков: $hiddenTotal"
     }

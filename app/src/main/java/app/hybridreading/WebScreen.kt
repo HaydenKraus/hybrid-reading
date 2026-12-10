@@ -351,13 +351,14 @@ fun WebScreen(
     }
     LaunchedEffect(engine.documentRevision, generation) { findBar.refreshDocument() }
 
-    LaunchedEffect(appearance, generation) {
+    LaunchedEffect(appearance, generation, configuration.densityDpi) {
         findBar.applyAppearance(appearance)
         pickerBar.setBackgroundColor(appearance.surfaceColor)
         (pickerBar.getChildAt(0) as android.widget.TextView).setTextColor(appearance.foregroundColor)
         (pickerBar.getChildAt(1) as android.widget.Button).apply {
-            backgroundTintList = android.content.res.ColorStateList.valueOf(appearance.accents.first())
-            setTextColor(readableTextColor(listOf(appearance.accents.first())))
+            backgroundTintList = null
+            background = appearance.buttonBackground(context.resources.displayMetrics.density)
+            setTextColor(appearance.accentForegroundColor)
         }
     }
 

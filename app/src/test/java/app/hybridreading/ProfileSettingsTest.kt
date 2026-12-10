@@ -24,6 +24,8 @@ class ProfileSettingsTest {
         SitesStore.add("https://example.com", "Example", 0, 100, false).getOrThrow()
         AdBlockSiteStore.replacePolicies(context, emptyMap())
         MenuPreferences.save(context, MenuOptions())
+        context.getSharedPreferences("appearance", Application.MODE_PRIVATE).edit().clear().commit()
+        AppearanceStore.init(context)
     }
 
     @Test
@@ -65,6 +67,14 @@ class ProfileSettingsTest {
         val options = MenuOptions(leftSide = true)
         MenuPreferences.save(context, options)
         AdBlockSiteStore.setPolicy(context, "example.com", AdBlockSiteStore.Policy(false, false))
+        val appearance =
+            AppAppearance(
+                0xFF231B2A.toInt(),
+                listOf(0xFFD9AFFF.toInt()),
+                AppearanceMode.CUSTOM,
+                ButtonShape.SQUARE,
+            )
+        AppearanceStore.save(context, appearance)
         val old =
             JSONObject().put("version", 1).put(
                 "sites",
@@ -76,5 +86,44 @@ class ProfileSettingsTest {
         assertEquals("https://example.org", SitesStore.sites.value.single().url.trimEnd('/'))
         assertEquals(options, MenuPreferences.read(context))
         assertEquals(AdBlockSiteStore.Policy(false, false), AdBlockSiteStore.policy("example.com"))
+        assertEquals(appearance, AppearanceStore.appearance.value)
+    }
+
+    @Test
+    fun profileRestoresThemeShapeAndPersonalPalette() {
+        val appearance =
+            AppAppearance(
+                background = 0xFF231B2A.toInt(),
+                accents = listOf(0xFFD9AFFF.toInt(), 0xFF88B9CF.toInt()),
+                mode = AppearanceMode.SYSTEM,
+                buttonShape = ButtonShape.SQUARE,
+            )
+        AppearanceStore.save(context, appearance)
+        val exported = ProfileBackup.buildJson(context)
+        val data = JSONObject(exported).getJSONObject("appearance")
+        assertEquals("SYSTEM", data.getString("mode"))
+        assertEquals("SQUARE", data.getString("buttonShape"))
+        AppearanceStore.save(context, AppAppearance())
+        ProfileBackup.restore(context, exported)
+        AppearanceStore.init(context)
+        assertEquals(appearance, AppearanceStore.appearance.value)
+    }
+
+    @Test
+    fun oldAppearanceProfileIsPersonalAndUnknownOptionsDoNotCrash() {
+        val profile = JSONObject(ProfileBackup.buildJson(context))
+        profile.put(
+            "appearance",
+            JSONObject().put("background", 0xFF302030.toInt())
+                .put("accents", JSONArray().put(0xFFE0AAFF.toInt())),
+        )
+        ProfileBackup.restore(context, profile.toString())
+        assertEquals(AppearanceMode.CUSTOM, AppearanceStore.appearance.value.mode)
+        assertEquals(0xFF302030.toInt(), AppearanceStore.appearance.value.background)
+        assertEquals(listOf(0xFFE0AAFF.toInt()), AppearanceStore.appearance.value.accents)
+        profile.getJSONObject("appearance").put("mode", "future-mode").put("buttonShape", "future-shape")
+        ProfileBackup.restore(context, profile.toString())
+        assertEquals(AppearanceMode.CUSTOM, AppearanceStore.appearance.value.mode)
+        assertEquals(ButtonShape.ROUND, AppearanceStore.appearance.value.buttonShape)
     }
 }

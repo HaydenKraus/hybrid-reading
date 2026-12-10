@@ -58,6 +58,33 @@ class MenuControllerTest {
     }
 
     @Test
+    fun shapeChangesInPlaceAndCaptionMetricsAreReusedUntilFontChanges() {
+        val (menu, parent, _) = controller()
+        menu.restore()
+        menu.expand(true)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val before = buttons(parent)
+        val target = before.getValue("Настройки").parent as ViewGroup
+        val caption = target.getChildAt(1) as TextView
+        val metrics = caption.layoutParams
+        val textSize = caption.textSize
+        menu.refreshLayout()
+        assertSame(metrics, caption.layoutParams)
+        menu.applyAppearance(AppAppearance(buttonShape = ButtonShape.SQUARE))
+        assertTrue(menu.isExpanded())
+        before.forEach { (name, icon) ->
+            assertSame(icon, buttons(parent).getValue(name))
+            assertEquals(GradientDrawable.RECTANGLE, (icon.background as GradientDrawable).shape)
+            assertTrue((icon.background as GradientDrawable).cornerRadius > 0)
+        }
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        menu.refreshLayout()
+        assertTrue(caption.textSize > textSize)
+        assertTrue(metrics !== caption.layoutParams)
+        menu.dispose()
+    }
+
+    @Test
     fun allEightActionsExistIncludingSettingsWithoutBookmarks() {
         val (menu, parent, _) = controller()
         menu.restore()

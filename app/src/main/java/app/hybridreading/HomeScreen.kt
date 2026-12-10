@@ -248,7 +248,7 @@ fun HomeScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "Фон, цвет кнопок и градиент из двух или трёх цветов.",
+                                "Тема, цвета и форма кнопок.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

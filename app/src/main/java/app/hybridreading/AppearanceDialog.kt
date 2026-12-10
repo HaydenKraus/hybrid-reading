@@ -1,12 +1,16 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.hybridreading
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,34 +54,44 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 
-private val backgroundPalette = listOf(0xFF000000, 0xFF101014, 0xFF151B1E, 0xFF17131D, 0xFF211617)
-private val accentPalette = listOf(0xFF35DFCE, 0xFFAD7DF4, 0xFFFF626E, 0xFF76B5FF, 0xFFFFC46B, 0xFFBDE58B)
+private val backgroundPalette = listOf(0xFF151B23, 0xFFF5F7FA, 0xFFF6F1E8, 0xFF000000, 0xFF211D26)
+private val accentPalette = listOf(0xFF88B9CF, 0xFF3B6C8E, 0xFF9A7457, 0xFFAD9AC4, 0xFF78ADA0, 0xFFE0B47B)
+private val hexColorPattern = Regex("[0-9a-fA-F]{6}")
 
 private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and 0xFFFFFF)
 
 internal fun parseAppearanceColor(hex: String): Int? =
-    hex.trim().removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
+    hex.trim().removePrefix("#").takeIf { it.matches(hexColorPattern) }
         ?.toLong(16)?.toInt()?.or(0xFF000000.toInt())
 
 @Composable
 fun AppearanceDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val initial = remember { AppearanceStore.appearance.value }
+    val systemDark = isSystemInDarkTheme()
+    var mode by rememberSaveable { mutableStateOf(initial.mode) }
+    var buttonShape by rememberSaveable { mutableStateOf(initial.buttonShape) }
     var backgroundHex by rememberSaveable { mutableStateOf(colorHex(initial.background)) }
     var accentCount by rememberSaveable { mutableIntStateOf(initial.accents.size) }
     var accentHexes by rememberSaveable {
         mutableStateOf(ArrayList((0..2).map { colorHex(initial.accents.getOrElse(it) { accentPalette[it].toInt() }) }))
     }
-    val background = parseAppearanceColor(backgroundHex)
-    val accents = accentHexes.take(accentCount).map { parseAppearanceColor(it) }
-    val valid = background != null && accents.all { it != null }
-    val preview =
-        AppAppearance(
-            background ?: initial.background,
-            accents.mapIndexed { index, color ->
-                color ?: initial.accents.getOrElse(index) { accentPalette[index].toInt() }
-            },
-        )
+    val background = remember(backgroundHex) { parseAppearanceColor(backgroundHex) }
+    val accents = remember(accentHexes, accentCount) { accentHexes.take(accentCount).map { parseAppearanceColor(it) } }
+    val valid = mode != AppearanceMode.CUSTOM || (background != null && accents.all { it != null })
+    val draft =
+        remember(background, accents, mode, buttonShape) {
+            AppAppearance(
+                background = background ?: initial.background,
+                accents =
+                    accents.mapIndexed { index, color ->
+                        color ?: initial.accents.getOrElse(index) { accentPalette[index].toInt() }
+                    },
+                mode = mode,
+                buttonShape = buttonShape,
+            )
+        }
+    val preview = remember(draft, systemDark) { draft.resolved(systemDark) }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -98,59 +112,109 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
                             .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    AppearancePreview(preview)
-                    if (preview.accentContrast < 4.5) {
-                        Text(
-                            "У этих цветов низкий контраст с надписями. Лучше выбрать оттенки ближе по яркости.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Text("Тема", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            AppearanceMode.SYSTEM to "Как в системе",
+                            AppearanceMode.LIGHT to "Светлая",
+                            AppearanceMode.DARK to "Тёмная",
+                            AppearanceMode.CUSTOM to "Персональная",
+                        ).forEach { (value, label) ->
+                            FilterChip(selected = mode == value, onClick = { mode = value }, label = { Text(label) })
+                        }
                     }
-                    Text("Фон", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "AMOLED — чёрный #000000. Можно выбрать другой оттенок или ввести свой HEX.",
+                        if (mode == AppearanceMode.SYSTEM) {
+                            "Светлая и тёмная темы переключаются вместе с Android."
+                        } else {
+                            "Изменения видны в предпросмотре. Сохраните их кнопкой «Применить»."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    AppearanceColorInput("Цвет фона", backgroundHex, backgroundPalette) { backgroundHex = it }
-                    Text("Акцент", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Один", "2 цвета", "3 цвета").forEachIndexed { index, label ->
+                    Text("Форма кнопок", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            ButtonShape.ROUND to "Круглые",
+                            ButtonShape.SQUARE to "Квадратные",
+                        ).forEach { (value, label) ->
                             FilterChip(
-                                selected = accentCount == index + 1,
-                                onClick = { accentCount = index + 1 },
+                                selected = buttonShape == value,
+                                onClick = { buttonShape = value },
                                 label = { Text(label) },
                             )
                         }
                     }
-                    repeat(accentCount) { index ->
-                        AppearanceColorInput("Цвет ${index + 1}", accentHexes[index], accentPalette) { value ->
-                            accentHexes = ArrayList(accentHexes).also { it[index] = value }
+                    AppearancePreview(preview)
+                    if (mode == AppearanceMode.CUSTOM) {
+                        Text("Готовые цвета", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple("Мягкая ночь", 0xFF151B23.toInt(), 0xFF88B9CF.toInt()),
+                                Triple("Тёплая бумага", 0xFFF6F1E8.toInt(), 0xFF9A7457.toInt()),
+                                Triple("AMOLED", 0xFF000000.toInt(), 0xFF88B9CF.toInt()),
+                            ).forEach { (label, presetBackground, presetAccent) ->
+                                TextButton(onClick = {
+                                    backgroundHex = colorHex(presetBackground)
+                                    accentCount = 1
+                                    accentHexes = ArrayList(listOf(colorHex(presetAccent)) + accentHexes.drop(1))
+                                }) { Text(label) }
+                            }
+                        }
+                        Text("Фон", style = MaterialTheme.typography.titleMedium)
+                        AppearanceColorInput("Цвет фона", backgroundHex, backgroundPalette) { backgroundHex = it }
+                        Text("Акцент", style = MaterialTheme.typography.titleMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Один", "2 цвета", "3 цвета").forEachIndexed { index, label ->
+                                FilterChip(
+                                    selected = accentCount == index + 1,
+                                    onClick = { accentCount = index + 1 },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        repeat(accentCount) { index ->
+                            AppearanceColorInput("Цвет ${index + 1}", accentHexes[index], accentPalette) { value ->
+                                accentHexes = ArrayList(accentHexes).also { it[index] = value }
+                            }
+                        }
+                        if (preview.accentContrast < 4.5) {
+                            Text(
+                                "У градиента низкий контраст с надписями. Выберите цвета ближе по яркости.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     Text(
-                        "Акцент и градиент применяются к кнопкам приложения. Оформление сайтов не меняется.",
+                        "Тема и форма применяются к интерфейсу приложения. Оформление сайтов настраивается отдельно.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = {
                         val defaults = AppAppearance()
+                        mode = AppearanceMode.SYSTEM
+                        buttonShape = ButtonShape.ROUND
                         backgroundHex = colorHex(defaults.background)
                         accentCount = defaults.accents.size
-                        accentHexes = ArrayList(accentPalette.take(3).map { colorHex(it.toInt()) })
-                    }) { Text("Сбросить на AMOLED + аквамарин") }
+                        accentHexes =
+                            ArrayList(
+                                (0..2).map {
+                                    colorHex(defaults.accents.getOrElse(it) { accentPalette[it].toInt() })
+                                },
+                            )
+                    }) { Text("Сбросить настройки") }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = onDismiss) { Text("Отмена") }
                     Button(
                         enabled = valid,
                         onClick = {
                             if (valid) {
-                                AppearanceStore.save(context, preview)
+                                AppearanceStore.save(context, draft)
                                 onDismiss()
                             }
                         },
@@ -229,21 +293,28 @@ private fun AppearanceColorInput(
 private fun AppearancePreview(appearance: AppAppearance) {
     val foreground = Color(appearance.foregroundColor)
     val onAccent = Color(appearance.accentForegroundColor)
-    val colors = appearance.accents.map { Color(it) }.let { if (it.size == 1) it + it else it }
-    val brush = Brush.linearGradient(colors)
+    val brush =
+        remember(appearance.accents) {
+            val colors = appearance.accents.map { Color(it) }.let { if (it.size == 1) it + it else it }
+            Brush.linearGradient(colors)
+        }
     val shape = RoundedCornerShape(10.dp)
+    val buttonShape = if (appearance.buttonShape == ButtonShape.ROUND) RoundedCornerShape(50) else shape
     Column(
         Modifier.fillMaxWidth().background(Color(appearance.background), shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(14.dp),
+            .border(1.dp, Color(appearance.borderColor), shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Предпросмотр", color = foreground, style = MaterialTheme.typography.labelMedium)
         Text("Hybrid Reading", color = foreground, style = MaterialTheme.typography.titleLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f).background(brush, shape).padding(12.dp), contentAlignment = Alignment.Center) {
-                Text("Продолжить чтение", color = onAccent, style = MaterialTheme.typography.labelLarge)
+            Box(
+                Modifier.weight(1f).background(brush, buttonShape).padding(12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Продолжить", color = onAccent, style = MaterialTheme.typography.labelLarge)
             }
-            Box(Modifier.size(44.dp).background(brush, shape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).background(brush, buttonShape), contentAlignment = Alignment.Center) {
                 Text("•••", color = onAccent, fontSize = 18.sp)
             }
         }

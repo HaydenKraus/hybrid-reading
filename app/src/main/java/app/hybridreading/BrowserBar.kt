@@ -3,7 +3,6 @@ package app.hybridreading
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -38,6 +37,7 @@ internal class BrowserBar(
             }
         }
     private val buttons = mutableListOf<Button>()
+    private var appearanceKey: Triple<AppAppearance, Float, Int>? = null
 
     init {
         orientation = VERTICAL
@@ -47,7 +47,7 @@ internal class BrowserBar(
             LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(address, LayoutParams(0, -2, 1f))
-                addView(action("Открыть") { navigate() }, LayoutParams(-2, -2))
+                addView(action("Открыть") { navigate() }, actionParams(-2))
             },
             LayoutParams(-1, -2),
         )
@@ -61,17 +61,25 @@ internal class BrowserBar(
                             Toast.makeText(context, "Адрес скопирован", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    LayoutParams(0, -2, 1f),
+                    actionParams(0, 1f),
                 )
                 addView(
                     action("Добавить в сайты") {
                         currentAddress()?.let { onAdd(it, page.title.orEmpty()) }
                     },
-                    LayoutParams(0, -2, 1f),
+                    actionParams(0, 1f),
                 )
             },
             LayoutParams(-1, -2),
         )
+    }
+
+    private fun actionParams(
+        width: Int,
+        weight: Float = 0f,
+    ) = LayoutParams(width, -2, weight).apply {
+        val gap = (2 * resources.displayMetrics.density).toInt()
+        setMargins(gap, gap, gap, gap)
     }
 
     private fun action(
@@ -109,13 +117,18 @@ internal class BrowserBar(
     }
 
     fun applyAppearance(appearance: AppAppearance) {
+        val config = resources.configuration
+        val nextKey = Triple(appearance, config.fontScale, config.densityDpi)
+        if (appearanceKey == nextKey) return
+        appearanceKey = nextKey
         setBackgroundColor(appearance.surfaceColor)
         address.textSize = 14f
         address.setTextColor(appearance.foregroundColor)
         address.setHintTextColor(appearance.foregroundColor)
         buttons.forEach {
             it.textSize = 12f
-            it.backgroundTintList = ColorStateList.valueOf(appearance.accents.first())
+            it.backgroundTintList = null
+            it.background = appearance.buttonBackground(resources.displayMetrics.density)
             it.setTextColor(appearance.accentForegroundColor)
         }
     }

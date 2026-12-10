@@ -2,6 +2,7 @@ package app.hybridreading
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +40,9 @@ private val shapes =
 
 @Composable
 fun InkTheme(content: @Composable () -> Unit) {
-    val appearance by AppearanceStore.appearance.collectAsState()
+    val selected by AppearanceStore.appearance.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val appearance = remember(selected, systemDark) { selected.resolved(systemDark) }
     val scheme =
         remember(appearance) {
             val base =
@@ -106,7 +109,8 @@ fun AccentButton(
             val colors = appearance.accents.map { Color(it) }
             Brush.linearGradient(if (colors.size == 1) colors + colors else colors)
         }
-    val shape = MaterialTheme.shapes.medium
+    val shape =
+        if (appearance.buttonShape == ButtonShape.ROUND) RoundedCornerShape(50) else RoundedCornerShape(10.dp)
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier.clip(shape).background(brush),

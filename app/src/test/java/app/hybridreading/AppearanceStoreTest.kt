@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,8 +26,10 @@ class AppearanceStoreTest {
     }
 
     @Test
-    fun defaultIsAmoledAndAquamarine() {
+    fun freshDefaultFollowsSystemWithSoftColors() {
         assertEquals(AppAppearance(), AppearanceStore.appearance.value)
+        assertEquals(AppearanceMode.SYSTEM, AppearanceStore.appearance.value.mode)
+        assertEquals(0xFF151B23.toInt(), AppearanceStore.appearance.value.background)
     }
 
     @Test
@@ -62,6 +66,8 @@ class AppearanceStoreTest {
 
         assertEquals(0xFF101014.toInt(), AppearanceStore.appearance.value.background)
         assertEquals(listOf(0xFF35DFCE.toInt(), 0xFFAD7DF4.toInt()), AppearanceStore.appearance.value.accents)
+        assertEquals(AppearanceMode.CUSTOM, AppearanceStore.appearance.value.mode)
+        assertEquals(ButtonShape.ROUND, AppearanceStore.appearance.value.buttonShape)
     }
 
     @Test
@@ -99,6 +105,66 @@ class AppearanceStoreTest {
             .putString("accents", "1,broken,3").commit()
         AppearanceStore.init(context)
         assertEquals(AppAppearance().accents, AppearanceStore.appearance.value.accents)
+    }
+
+    @Test
+    fun modesAndButtonShapesRoundTripWithoutLosingPersonalColors() {
+        for (mode in AppearanceMode.entries) for (shape in ButtonShape.entries) {
+            val selected = AppAppearance(0xFF231B2A.toInt(), listOf(0xFFD9AFFF.toInt()), mode, shape)
+            AppearanceStore.save(context, selected)
+            AppearanceStore.init(context)
+            assertEquals(selected, AppearanceStore.appearance.value)
+        }
+    }
+
+    @Test
+    fun systemResolutionDoesNotOverwritePersonalPalette() {
+        val saved = AppAppearance(0xFF281D18.toInt(), listOf(0xFFF9B880.toInt()), buttonShape = ButtonShape.SQUARE)
+        val light = saved.resolved(false)
+        val dark = saved.resolved(true)
+        assertEquals(0xFFF5F7FA.toInt(), light.background)
+        assertEquals(listOf(0xFF3B6C8E.toInt()), light.accents)
+        assertEquals(0xFF151B23.toInt(), dark.background)
+        assertEquals(listOf(0xFF88B9CF.toInt()), dark.accents)
+        assertEquals(ButtonShape.SQUARE, light.buttonShape)
+        assertEquals(0xFF281D18.toInt(), saved.background)
+        assertEquals(listOf(0xFFF9B880.toInt()), saved.accents)
+        val personal = saved.copy(mode = AppearanceMode.CUSTOM)
+        assertSame(personal, personal.resolved(false))
+        assertSame(personal, personal.resolved(true))
+    }
+
+    @Test
+    fun explicitLightAndDarkIgnoreSystemModeAndHaveReadableText() {
+        for (mode in listOf(AppearanceMode.LIGHT, AppearanceMode.DARK)) {
+            val selected = AppAppearance(mode = mode)
+            assertEquals(selected.resolved(false), selected.resolved(true))
+            val preset = selected.resolved(false)
+            assertTrue(
+                androidx.core.graphics.ColorUtils.calculateContrast(preset.foregroundColor, preset.background) >= 7,
+            )
+            assertTrue(preset.accentContrast >= 4.5)
+        }
+    }
+
+    @Test
+    fun unknownStoredOptionsKeepLegacyColorsAndSafeShape() {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+            .putInt("background", 0xFF202030.toInt()).putString("accents", "${0xFFCCAADD.toInt()}")
+            .putString("mode", "unknown").putString("buttonShape", "unknown").commit()
+        AppearanceStore.init(context)
+        assertEquals(AppearanceMode.CUSTOM, AppearanceStore.appearance.value.mode)
+        assertEquals(ButtonShape.ROUND, AppearanceStore.appearance.value.buttonShape)
+        assertEquals(0xFF202030.toInt(), AppearanceStore.appearance.value.background)
+    }
+
+    @Test
+    fun applyingUnchangedSettingsKeepsCurrentStateObject() {
+        val selected = AppAppearance(mode = AppearanceMode.DARK, buttonShape = ButtonShape.SQUARE)
+        AppearanceStore.save(context, selected)
+        val before = AppearanceStore.appearance.value
+        AppearanceStore.save(context, selected.copy())
+        assertSame(before, AppearanceStore.appearance.value)
     }
 
     @Test

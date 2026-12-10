@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 class AppearanceColorsTest {
     @Test
     fun amoledKeepsBlackBackgroundAndReadableSurfaces() {
-        val appearance = AppAppearance()
+        val appearance = AppAppearance(background = Color.BLACK, mode = AppearanceMode.CUSTOM)
         assertEquals(Color.BLACK, appearance.background)
         assertEquals(Color.WHITE, appearance.foregroundColor)
         assertNotEquals(appearance.background, appearance.surfaceColor)

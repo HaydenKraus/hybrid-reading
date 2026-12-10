@@ -26,6 +26,16 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     private var visualSize = dp(48)
     private var actionWidth = dp(100)
     private var actionHeight = dp(76)
+
+    private data class MetricsKey(
+        val width: Int,
+        val height: Int,
+        val density: Int,
+        val fontScale: Float,
+        val fontWeight: Int,
+    )
+
+    private var metricsKey: MetricsKey? = null
     private var size = dp(48)
     private var peek = dp(16)
     private val root = FrameLayout(context)
@@ -241,19 +251,10 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         }
 
     private fun updateAppearance() {
+        val tint = ColorStateList.valueOf(appearance.accentForegroundColor)
         (items.map { it.icon } + listOfNotNull(main)).forEach { button ->
-            button.background =
-                GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    if (appearance.accents.size > 1) {
-                        orientation = GradientDrawable.Orientation.TL_BR
-                        colors = appearance.accents.toIntArray()
-                    } else {
-                        setColor(appearance.accents.first())
-                    }
-                    setStroke(dp(1), appearance.borderColor)
-                }
-            button.imageTintList = ColorStateList.valueOf(appearance.accentForegroundColor)
+            button.background = appearance.buttonBackground(context.resources.displayMetrics.density, icon = true)
+            button.imageTintList = tint
         }
         items.forEach { item ->
             item.caption.setTextColor(appearance.foregroundColor)
@@ -266,6 +267,11 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     }
 
     private fun updateActionMetrics() {
+        val config = context.resources.configuration
+        val fontWeight = if (android.os.Build.VERSION.SDK_INT >= 31) config.fontWeightAdjustment else 0
+        val nextKey = MetricsKey(parent.width, parent.height, config.densityDpi, config.fontScale, fontWeight)
+        if (metricsKey == nextKey) return
+        metricsKey = nextKey
         val compact = parent.height < dp(420)
         val textSize = if (compact) 11f else 12f
         items.forEach { it.caption.textSize = textSize }

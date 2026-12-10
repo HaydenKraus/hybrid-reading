@@ -1,7 +1,25 @@
 package app.hybridreading
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import androidx.core.graphics.ColorUtils
+
+/** One palette and shape for native menu icons and text actions. */
+internal fun AppAppearance.buttonBackground(
+    density: Float,
+    icon: Boolean = false,
+): GradientDrawable =
+    GradientDrawable().apply {
+        shape = if (icon && buttonShape == ButtonShape.ROUND) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+        cornerRadius = (if (buttonShape == ButtonShape.ROUND) 1000f else 10f) * density
+        if (accents.size > 1) {
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = accents.toIntArray()
+        } else {
+            setColor(accents.first())
+        }
+        setStroke(density.toInt().coerceAtLeast(1), borderColor)
+    }
 
 internal val AppAppearance.foregroundColor: Int
     get() = readableTextColor(listOf(background))

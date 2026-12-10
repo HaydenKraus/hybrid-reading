@@ -9,6 +9,8 @@ import android.widget.Button
 import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -47,6 +49,25 @@ class BrowserBarTest {
         descendants(bar).filterIsInstance<Button>().single {
             it.text == label
         }.performClick()
+
+    @Test
+    fun unchangedAppearanceReusesBackgroundButFontConfigurationStillUpdates() {
+        val appearance = AppAppearance(buttonShape = ButtonShape.SQUARE).resolved(false)
+        bar.applyAppearance(appearance)
+        val button = descendants(bar).filterIsInstance<Button>().first()
+        val background = button.background
+        val textSize = button.textSize
+        bar.applyAppearance(appearance.copy())
+        assertSame(background, button.background)
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        bar.applyAppearance(appearance)
+        assertTrue(button.textSize > textSize)
+        assertEquals(
+            android.graphics.drawable.GradientDrawable.RECTANGLE,
+            (button.background as android.graphics.drawable.GradientDrawable).shape,
+        )
+        page.destroy()
+    }
 
     @Test
     fun copyAndAddUseTheCurrentAddressIncludingFragmentAfterNavigation() {
