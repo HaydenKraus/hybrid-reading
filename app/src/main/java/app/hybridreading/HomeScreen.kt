@@ -77,6 +77,7 @@ fun HomeScreen(
     onSettingsOpened: () -> Unit = {},
     checkUpdatesOnOpen: Boolean = false,
     onUpdatesOpened: () -> Unit = {},
+    onBrowse: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -86,6 +87,12 @@ fun HomeScreen(
             sites.associate { it.id to HiddenBlocks.count(context, it.id) }
         }
     var addOpen by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val matchingSites =
+        remember(sites, search) {
+            val query = search.trim()
+            sites.filter { it.title.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true) }
+        }
     var message by remember { mutableStateOf<String?>(null) }
     var update by remember { mutableStateOf<UpdateChecker.Check?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -396,7 +403,8 @@ fun HomeScreen(
                     }
                 }
             } else {
-                if (recents.isNotEmpty()) {
+                item("search") { SearchEntry(search, { search = it }, onBrowse) }
+                if (recents.isNotEmpty() && search.isBlank()) {
                     val first = recents.first()
                     item("continue") {
                         Card(
@@ -509,9 +517,13 @@ fun HomeScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 4.dp),
                         )
-                        if (sites.isEmpty()) {
+                        if (matchingSites.isEmpty()) {
                             Text(
-                                "Добавьте первый сайт, чтобы начать чтение.",
+                                if (search.isBlank()) {
+                                    "Добавьте первый сайт, чтобы начать чтение."
+                                } else {
+                                    "Сайты не найдены"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -519,7 +531,7 @@ fun HomeScreen(
                     }
                 }
 
-                items(sites, key = { it.id }) { site ->
+                items(matchingSites, key = { it.id }) { site ->
                     Card(
                         onClick = { onOpenSite(site) },
                         colors =

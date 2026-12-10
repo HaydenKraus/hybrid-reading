@@ -134,6 +134,8 @@ fun WebScreen(
     onHistory: () -> Unit = {},
     onPageSeen: (url: String, title: String) -> Unit = { _, _ -> },
     onPageTitle: (String) -> Unit,
+    showBrowserBar: Boolean = false,
+    onAddCurrentPage: (String, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val appearance = LocalAppAppearance.current
@@ -165,6 +167,9 @@ fun WebScreen(
     var findOpen by remember(generation) { mutableStateOf(false) }
     var protectionHost by remember { mutableStateOf<String?>(null) }
     val findBar = remember(generation) { PageFindBar(context, webView) }
+    val addCurrentPage by rememberUpdatedState(onAddCurrentPage)
+    val browserBar = remember(generation) { BrowserBar(context, webView) { url, title -> addCurrentPage(url, title) } }
+    browserBar.visibility = if (showBrowserBar && active) View.VISIBLE else View.GONE
     var menuExpanded by remember(generation) { mutableStateOf(false) }
 
     // Кнопка меню — обычный View поверх WebView в том же контейнере: Compose-оверлей
@@ -206,6 +211,26 @@ fun WebScreen(
             }
         }
 
+    fun insetForSearch() {
+        val params = webView.layoutParams as? FrameLayout.LayoutParams ?: return
+        val browserHeight = if (browserBar.visibility == View.VISIBLE) browserBar.height else 0
+        val searchParams = findBar.layoutParams as FrameLayout.LayoutParams
+        if (searchParams.topMargin != browserHeight) {
+            searchParams.topMargin = browserHeight
+            findBar.layoutParams = searchParams
+        }
+        val margin = browserHeight + if (findBar.visibility == View.VISIBLE) findBar.height else 0
+        val pickerParams = pickerBar.layoutParams as FrameLayout.LayoutParams
+        if (pickerParams.topMargin != browserHeight + context.dp(8)) {
+            pickerParams.topMargin = browserHeight + context.dp(8)
+            pickerBar.layoutParams = pickerParams
+        }
+        if (params.topMargin != margin) {
+            params.topMargin = margin
+            webView.layoutParams = params
+        }
+    }
+
     val (container, menu) =
         remember(generation) {
             val frame = ReadingGestureFrame(context)
@@ -228,7 +253,7 @@ fun WebScreen(
                         },
                     )
                 }
-            frame.bind(webView, controller, listOf(pickerBar, findBar))
+            frame.bind(webView, controller, listOf(pickerBar, findBar, browserBar))
             frame.apply {
                 addView(
                     webView,
@@ -251,15 +276,8 @@ fun WebScreen(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                     ),
                 )
+                addView(browserBar, FrameLayout.LayoutParams(-1, -2))
 
-                fun insetForSearch() {
-                    val params = webView.layoutParams as FrameLayout.LayoutParams
-                    val margin = if (findBar.visibility == View.VISIBLE) findBar.height else 0
-                    if (params.topMargin != margin) {
-                        params.topMargin = margin
-                        webView.layoutParams = params
-                    }
-                }
                 findBar.onOpenChanged = { opened ->
                     findOpen = opened
                     if (opened) engine.stopPicker()
@@ -267,6 +285,7 @@ fun WebScreen(
                     findBar.post { insetForSearch() }
                 }
                 findBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> insetForSearch() }
+                browserBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> insetForSearch() }
                 // Позицию кнопки восстанавливаем, когда контейнер уже измерился.
                 post { controller.restore() }
             }
@@ -278,7 +297,10 @@ fun WebScreen(
     }
 
     SideEffect {
+        insetForSearch()
         menu.applyAppearance(appearance)
+        browserBar.showAddress(engine.currentUrl ?: webView.url)
+        browserBar.applyAppearance(appearance)
         menu.onExpandedChanged = { menuExpanded = it }
         // Свежие значения из композиции — обычные поля, чтобы не пересобирать WebView.
         engine.onPicking = { picking ->

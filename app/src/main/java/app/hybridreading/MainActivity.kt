@@ -11,8 +11,10 @@ import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -71,6 +73,19 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().systemBarsPadding()) {
                         val context = LocalContext.current
+                        val notifications =
+                            rememberLauncherForActivityResult(
+                                ActivityResultContracts.RequestPermission(),
+                            ) { granted ->
+                                if (granted) UpdateMonitor.setEnabled(context, true)
+                                UiState.resumeTick++
+                            }
+                        LaunchedEffect(Unit) {
+                            if (UpdateMonitor.shouldRequestPermission(context)) {
+                                UpdateMonitor.markPermissionRequested(context)
+                                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
                         // Утром открываем ту страницу, где остановились, а не корень сайта.
                         val startUrl =
                             remember {
@@ -108,7 +123,9 @@ class MainActivity : ComponentActivity() {
         ReadingState.saveHome(this, UiState.atHome)
         // История чтения для домашней страницы: адрес, заголовок и сайт.
         WebHolder.webView?.url?.takeIf { it.startsWith("http") }?.let { url ->
-            val siteId = SitesStore.active.value?.id.orEmpty()
+            val siteId =
+                WebHolder.engineRef?.site?.id
+                    ?.takeIf { id -> SitesStore.sites.value.any { it.id == id } }.orEmpty()
             ReadingState.rememberPage(this, url, UiState.pageTitle, siteId)
             History.add(this, url, UiState.pageTitle, siteId)
         }
@@ -129,7 +146,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == UpdateMonitor.ACTION_SHOW_UPDATES) pendingUpdates = true
-        safeWebUrl(intent.dataString)?.let { WebHolder.webView?.loadUrl(it) }
+        safeWebUrl(intent.dataString)?.let { pendingUrl = it }
     }
 
     /**
@@ -165,6 +182,9 @@ private fun AppRoot(
     val site by SitesStore.active.collectAsState()
     val sites by SitesStore.sites.collectAsState()
     val context = LocalContext.current
+    var browseSite by remember { mutableStateOf<Site?>(null) }
+    val currentSite = browseSite ?: site
+    var addPage by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     var drawer by remember { mutableStateOf(false) }
     var historyScreen by remember { mutableStateOf(false) }
@@ -181,7 +201,7 @@ private fun AppRoot(
     }
 
     // Сайтов нет — показывать нечего, кроме домашней страницы.
-    LaunchedEffect(site) { if (site == null) home = true }
+    LaunchedEffect(currentSite) { if (currentSite == null) home = true }
 
     // Какое состояние показывать при следующем запуске (главная или сайт).
     LaunchedEffect(home) { UiState.atHome = home }
@@ -192,13 +212,27 @@ private fun AppRoot(
         when {
             historyScreen -> historyScreen = false
             drawer -> drawer = false
-            home -> home = false
+            home -> if (currentSite == null) onExit() else home = false
             WebHolder.goBack() -> Unit
+            browseSite != null -> {
+                home = true
+                browseSite = null
+            }
             else -> onExit()
         }
     }
 
     var loadRequest by remember { mutableStateOf<String?>(null) }
+    var browseSequence by remember { mutableStateOf(0) }
+
+    fun openBrowse(url: String) {
+        browseSequence++
+        browseSite = Site("browse:$browseSequence", "Поиск", url)
+        home = false
+        drawer = false
+        historyScreen = false
+        loadRequest = null
+    }
     LaunchedEffect(loadRequest) {
         val target = loadRequest ?: return@LaunchedEffect
         withFrameNanos { }
@@ -209,18 +243,19 @@ private fun AppRoot(
     // Внешняя ссылка: грузим после того, как WebView создан.
     LaunchedEffect(pendingUrl) {
         val target = pendingUrl ?: return@LaunchedEffect
-        withFrameNanos { }
-        WebHolder.webView?.loadUrl(target)
+        openBrowse(target)
         onPendingHandled()
     }
 
     Box(Modifier.fillMaxSize()) {
-        site?.let { current ->
+        currentSite?.let { current ->
             WebScreen(
                 site = current,
                 active = !drawer && !home && !historyScreen,
                 reloadToken = reloadToken,
-                startUrl = startUrl,
+                startUrl = if (browseSite == null) startUrl else null,
+                showBrowserBar = browseSite != null,
+                onAddCurrentPage = { url, title -> addPage = url to title },
                 onOpenSites = { drawer = true },
                 onHome = { home = true },
                 onSettings = {
@@ -230,14 +265,14 @@ private fun AppRoot(
                     home = true
                 },
                 onPageSeen = { url, title ->
-                    History.add(context, url, title, SitesStore.active.value?.id.orEmpty())
+                    History.add(context, url, title, current.id.takeIf { id -> sites.any { it.id == id } }.orEmpty())
                 },
                 onHistory = { historyScreen = true },
                 onPageTitle = { UiState.pageTitle = it },
             )
         }
 
-        if (home || site == null) {
+        if (home || currentSite == null) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 HomeScreen(
                     sites = sites,
@@ -252,22 +287,33 @@ private fun AppRoot(
                     openSettings = settingsRequest,
                     onSettingsOpened = { settingsRequest = false },
                     onOpenSite = {
+                        browseSite = null
                         SitesStore.select(it.id)
                         home = false
                     },
                     onContinue = { recent ->
-                        sites.firstOrNull { it.id == recent.siteId }?.let { SitesStore.select(it.id) }
-                        home = false
-                        loadRequest = recent.url
+                        val saved = sites.firstOrNull { it.id == recent.siteId }
+                        if (saved == null) {
+                            openBrowse(recent.url)
+                        } else {
+                            browseSite = null
+                            SitesStore.select(saved.id)
+                            home = false
+                            loadRequest = recent.url
+                        }
                     },
                     onAddSite = { url, title, limit, zoom, dark ->
                         val error = SitesStore.add(url, title, limit, zoom, dark).exceptionOrNull()?.message
                         // Добавили — сразу открываем сайт, чтобы не искать его в списке.
-                        if (error == null) home = false
+                        if (error == null) {
+                            browseSite = null
+                            home = false
+                        }
                         error
                     },
                     onMenu = { drawer = true },
                     onHistory = { historyScreen = true },
+                    onBrowse = { openBrowse(it) },
                 )
             }
         }
@@ -277,10 +323,16 @@ private fun AppRoot(
                 HistoryScreen(
                     onBack = { historyScreen = false },
                     onOpen = { url, siteId ->
-                        siteId.takeIf { it.isNotBlank() }?.let { SitesStore.select(it) }
-                        historyScreen = false
-                        home = false
-                        loadRequest = url
+                        val saved = sites.firstOrNull { it.id == siteId }
+                        if (saved == null) {
+                            openBrowse(url)
+                        } else {
+                            browseSite = null
+                            SitesStore.select(saved.id)
+                            historyScreen = false
+                            home = false
+                            loadRequest = url
+                        }
                     },
                 )
             }
@@ -293,13 +345,16 @@ private fun AppRoot(
                     sites = sites,
                     activeId = site?.id,
                     onSelect = {
+                        browseSite = null
                         SitesStore.select(it.id)
                         drawer = false
+                        home = false
                     },
                     onAdd = { url, title, limit, zoom, dark ->
                         val error = SitesStore.add(url, title, limit, zoom, dark).exceptionOrNull()?.message
                         // Добавили — сразу открываем сайт: меню закрываем, чтобы не искать его в списке.
                         if (error == null) {
+                            browseSite = null
                             drawer = false
                             home = false
                         }
@@ -349,6 +404,7 @@ private fun AppRoot(
                         reloadToken++
                     },
                     onRefreshSite = { target ->
+                        browseSite = null
                         SitesStore.select(target.id)
                         drawer = false
                         home = false
@@ -359,8 +415,33 @@ private fun AppRoot(
                         home = true
                     },
                     onClose = { drawer = false },
+                    onBrowse = { openBrowse(it) },
                 )
             }
+        }
+        addPage?.let { (url, title) ->
+            SiteEditorDialog(
+                initial = null,
+                initialUrl = url,
+                initialTitle = title,
+                onDismiss = { addPage = null },
+                onSave = { address, name, limit, zoom, dark ->
+                    val normalized = UrlTools.normalize(address)
+                    val existing = sites.firstOrNull { it.id == normalized?.let(UrlTools::idFor) }
+                    if (existing != null) {
+                        "Этот сайт уже добавлен. Его настройки сохранены."
+                    } else {
+                        val result = SitesStore.add(address, name, limit, zoom, dark)
+                        if (result.isSuccess) {
+                            browseSite = null
+                            addPage = null
+                            home = false
+                            loadRequest = normalized
+                        }
+                        result.exceptionOrNull()?.message
+                    }
+                },
+            )
         }
     }
 }

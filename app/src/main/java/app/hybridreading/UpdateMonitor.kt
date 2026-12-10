@@ -32,6 +32,7 @@ object UpdateMonitor {
 
     internal const val PREFS = "update_notifications"
     internal const val ENABLED = "enabled"
+    private const val PERMISSION_REQUESTED = "permission_requested"
     private const val LAST_NOTIFIED_TAG = "last_notified_tag"
     private const val PERIODIC_WORK = "update-notifications-daily"
     private const val IMMEDIATE_WORK = "update-notifications-now"
@@ -39,7 +40,18 @@ object UpdateMonitor {
     private const val NOTIFICATION_ID = 214
 
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
+
+    /** Автоматически спрашиваем разрешение один раз; явное включение остаётся отдельным действием. */
+    fun shouldRequestPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && isEnabled(context) &&
+            !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PERMISSION_REQUESTED, false) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+
+    fun markPermissionRequested(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PERMISSION_REQUESTED, true).apply()
+    }
 
     @Synchronized
     fun setEnabled(

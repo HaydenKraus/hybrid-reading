@@ -39,10 +39,46 @@ class UpdateMonitorTest {
     }
 
     @Test
-    fun disabledByDefaultAndDoesNotNotify() {
-        assertFalse(UpdateMonitor.isEnabled(context))
+    fun enabledByDefaultAndNotifiesWhenAndroidPermissionAllows() {
+        assertTrue(UpdateMonitor.isEnabled(context))
+        assertTrue(UpdateMonitor.notifyIfNew(context, release))
+        assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test
+    fun explicitDisabledPreferenceIsPreservedAndDoesNotScheduleOrNotify() {
+        enablePreference(false)
+        assertFalse(UpdateMonitor.isEnabled(context.applicationContext))
+        // No WorkManager is initialized in this fixture: disabled scheduling must return without accessing it.
+        UpdateMonitor.schedule(context)
         assertFalse(UpdateMonitor.notifyIfNew(context, release))
         assertEquals(0, manager.activeNotifications.size)
+    }
+
+    @Test
+    fun requestsMissingPermissionOnceWithoutChangingEnabledPreference() {
+        shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(UpdateMonitor.shouldRequestPermission(context))
+        UpdateMonitor.markPermissionRequested(context)
+        assertFalse(UpdateMonitor.shouldRequestPermission(context.applicationContext))
+        assertTrue(UpdateMonitor.isEnabled(context))
+        assertFalse(UpdateMonitor.canNotify(context))
+        assertFalse(UpdateMonitor.notifyIfNew(context, release))
+    }
+
+    @Test
+    fun grantedPermissionOrExplicitlyDisabledUpdatesDoNotPrompt() {
+        assertFalse(UpdateMonitor.shouldRequestPermission(context))
+        shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        enablePreference(false)
+        assertFalse(UpdateMonitor.shouldRequestPermission(context))
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun androidBefore13DoesNotNeedNotificationPermissionPrompt() {
+        assertTrue(UpdateMonitor.isEnabled(context))
+        assertFalse(UpdateMonitor.shouldRequestPermission(context))
     }
 
     @Test

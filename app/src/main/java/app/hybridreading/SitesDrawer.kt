@@ -78,7 +78,14 @@ fun SitesDrawerContent(
     onRefreshSite: (Site) -> Unit,
     onHome: () -> Unit,
     onClose: () -> Unit,
+    onBrowse: (String) -> Unit = {},
 ) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val matchingSites =
+        remember(sites, search) {
+            val query = search.trim()
+            sites.filter { it.title.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true) }
+        }
     var editor by remember { mutableStateOf<Site?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Site?>(null) }
@@ -135,10 +142,14 @@ fun SitesDrawerContent(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item("search") { SearchEntry(search, { search = it }, onBrowse) }
             item("home") {
                 HomeEntryCard(onClick = onHome)
             }
-            items(sites, key = { it.id }) { site ->
+            if (matchingSites.isEmpty() && search.isNotBlank()) {
+                item("search-empty") { Text("Сайты не найдены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(matchingSites, key = { it.id }) { site ->
                 SiteCard(
                     site = site,
                     hiddenCount = hiddenCounts[site.id] ?: 0,
@@ -425,9 +436,11 @@ internal fun SiteEditorDialog(
     hiddenSelectors: List<String> = emptyList(),
     onPreviewHidden: ((String) -> Unit)? = null,
     onDeleteHidden: ((String) -> Unit)? = null,
+    initialUrl: String = "",
+    initialTitle: String = "",
 ) {
-    var url by rememberSaveable { mutableStateOf(initial?.url.orEmpty()) }
-    var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
+    var url by rememberSaveable { mutableStateOf(initial?.url ?: initialUrl) }
+    var title by rememberSaveable { mutableStateOf(initial?.title ?: initialTitle) }
     var error by remember { mutableStateOf<String?>(null) }
     var limitMb by rememberSaveable { mutableStateOf(initial?.cacheLimitMb ?: 0) }
     var zoom by rememberSaveable { mutableStateOf(initial?.textZoom ?: 100) }
