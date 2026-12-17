@@ -1,5 +1,6 @@
 package app.hybridreading
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,11 +9,11 @@ import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
-import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -20,6 +21,8 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebMessage
+import android.webkit.WebMessagePort
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -35,11 +38,27 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+
+// Для чтения, входа на сайты и Cache API нужен JS. Локальные данные Android ему недоступны.
+@SuppressLint("SetJavaScriptEnabled")
+internal fun WebView.configureWebContent() {
+    settings.apply {
+        allowFileAccess = false
+        allowContentAccess = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        safeBrowsingEnabled = true
+        javaScriptCanOpenWindowsAutomatically = false
+        domStorageEnabled = true
+        javaScriptEnabled = true
+    }
+}
 
 internal class WebEngineState(private val context: Context) {
     @Volatile
@@ -141,11 +160,11 @@ internal class WebEngineState(private val context: Context) {
     /** Показать скрытый блок на 5 секунд: правило display:none перекрывается на время. */
     fun previewHidden(selector: String) {
         val view = main ?: return
-        val safe = selector.replace("\\", "\\\\").replace("\"", "\\\"")
+        val safe = jsQuote(selector)
         val js =
             "(function(){var id='ink-preview';var old=document.getElementById(id);" +
                 "if(old){old.remove();}var st=document.createElement('style');st.id=id;" +
-                "st.textContent='$safe{display:revert!important;outline:2px dashed #7c5cff!important}';" +
+                "st.textContent=$safe+'{display:revert!important;outline:2px dashed #7c5cff!important}';" +
                 "(document.head||document.documentElement).appendChild(st);" +
                 "setTimeout(function(){var s=document.getElementById(id);if(s){s.remove();}},5000);})();"
         runCatching { view.evaluateJavascript(js, null) }
@@ -163,7 +182,7 @@ internal class WebEngineState(private val context: Context) {
     @Volatile
     private var titleText: String = ""
 
-    /** Режим выбора включён; переживает переходы по страницам. */
+    /** Режим выбора действует только в текущем документе. */
     var picking: Boolean = false
 
     var onPicking: (Boolean) -> Unit = {}
@@ -202,24 +221,13 @@ internal class WebEngineState(private val context: Context) {
     /** Попапы, которые уже уходили на чужой хост: только их возвращение переносим в основное окно. */
     private val popupLeftSite = mutableSetOf<WebView>()
 
-    /** Обработчик запроса камеры/микрофона ставит композиция: ей доступен launcher разрешений. */
-    var permissionHandler: (PermissionRequest) -> Unit = { it.deny() }
+    val media = MediaPermissions()
 
-    /** Куда вернуть прокрутку после перезапуска: адрес и позиция. */
-    var restoreScroll: Pair<String, Float>? = null
+    private var position: ReadingPosition? = null
 
-    private var scrollRestored = false
-
-    /** Прокрутку восстанавливаем один раз, когда нужная страница догрузилась. */
-    fun takeScrollFor(url: String): Float? {
-        if (scrollRestored) return null
-        val (target, y) = restoreScroll ?: return null
-        if (!sameUrl(url, target)) return null
-        scrollRestored = true
-        return y
+    fun savePosition() {
+        position?.save()
     }
-
-    var pendingPermission: PermissionRequest? = null
 
     private var main: WebView? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -236,11 +244,13 @@ internal class WebEngineState(private val context: Context) {
 
     /** Освобождаем актуальный WebView, включая созданный после падения рендерера. */
     fun dispose() {
+        position?.clear()
+        position = null
         AdBlockSiteStore.clearTemporaryOverrides()
         closePopup()
         cancelChooser()
-        pendingPermission?.deny()
-        pendingPermission = null
+        media.activate(null)
+        resetPicker()
         hideCustomView()
         jsDialog?.dismiss()
         jsDialog = null
@@ -256,6 +266,7 @@ internal class WebEngineState(private val context: Context) {
     }
 
     fun crashRenderer(view: WebView) {
+        invalidatePage(view)
         clearAdBlock(view)
         (view.parent as? ViewGroup)?.removeView(view)
         handler.post {
@@ -271,22 +282,26 @@ internal class WebEngineState(private val context: Context) {
         }
     }
 
-    /** Приём выбранного блока из JS: селектор сохраняем и сразу прячем. */
-    private inner class PickerBridge {
-        @JavascriptInterface
-        fun onPicked(
-            selector: String,
-            label: String,
-        ) {
-            val target = site ?: return
-            Handler(Looper.getMainLooper()).post {
-                if (selector.isBlank()) {
-                    Toast.makeText(context, "Блок не выбран", Toast.LENGTH_SHORT).show()
-                    return@post
-                }
-                confirmHide(target.id, selector, label)
-            }
+    private var pickerPort: WebMessagePort? = null
+    private var pickerDialog: android.app.AlertDialog? = null
+
+    private fun invalidatePage(view: WebView) {
+        media.invalidate(view)
+        chooser?.let { if (it.owner === view) it.invalidate() }
+        if (view === main) {
+            position?.clear()
+            resetPicker()
         }
+    }
+
+    private fun resetPicker() {
+        if (!picking) return
+        picking = false
+        pickerPort?.close()
+        pickerPort = null
+        pickerDialog?.dismiss()
+        pickerDialog = null
+        onPicking(false)
     }
 
     /** Подтверждение: режим выбора при этом не заканчивается. */
@@ -296,22 +311,23 @@ internal class WebEngineState(private val context: Context) {
         label: String,
     ) {
         val view = main ?: return
-        android.app.AlertDialog.Builder(context)
-            .setTitle("Скрыть этот блок?")
-            .setMessage(label.ifBlank { selector })
-            .setPositiveButton("Скрыть") { _, _ ->
-                if (HiddenBlocks.add(context, siteId, selector)) {
-                    applyHiddenBlocks(view)
-                    view.evaluateJavascript(PICK_CLEAR_JS, null)
-                    Toast.makeText(context, "Блок скрыт на этом сайте", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, "Этот блок уже скрыт", Toast.LENGTH_SHORT).show()
+        pickerDialog =
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Скрыть этот блок?")
+                .setMessage(label.ifBlank { selector })
+                .setPositiveButton("Скрыть") { _, _ ->
+                    if (HiddenBlocks.add(context, siteId, selector)) {
+                        applyHiddenBlocks(view)
+                        view.evaluateJavascript(PICK_CLEAR_JS, null)
+                        Toast.makeText(context, "Блок скрыт на этом сайте", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Этот блок уже скрыт", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            }
-            .setNegativeButton("Отмена") { _, _ ->
-                view.evaluateJavascript(PICK_CLEAR_JS, null)
-            }
-            .show()
+                .setNegativeButton("Отмена") { _, _ ->
+                    view.evaluateJavascript(PICK_CLEAR_JS, null)
+                }
+                .show()
     }
 
     /** Скрипт на загрузку страницы: собирает все правки в один вызов evaluateJavascript. */
@@ -326,7 +342,6 @@ internal class WebEngineState(private val context: Context) {
             append(hiddenCssJs(css))
             if (limitMb > 0) append(trimJs(limitMb.toLong() * 1024 * 1024))
             append("}catch(e){}})();")
-            if (picking) append(PICK_JS)
         }
     }
 
@@ -368,24 +383,55 @@ internal class WebEngineState(private val context: Context) {
     /** Режим выбора блока: касание подсвечивает элемент и спрашивает подтверждение. */
     fun startPicker() {
         val view = main ?: return
+        if (picking) return
+        val origin = httpsOrigin(view.url) ?: return
+        val siteId = site?.id ?: return
+        val ports = view.createWebMessageChannel()
+        pickerPort = ports[0]
         picking = true
         onPicking(true)
-        runCatching { view.evaluateJavascript(PICK_JS, null) }
+        ports[0].setWebMessageCallback(
+            object : WebMessagePort.WebMessageCallback() {
+                override fun onMessage(
+                    port: WebMessagePort,
+                    message: WebMessage,
+                ) {
+                    if (port !== pickerPort || !picking || pickerDialog?.isShowing == true) return
+                    if (view !== main || site?.id != siteId || httpsOrigin(view.url) != origin) return
+                    val data = parseSelection(message.data) ?: return
+                    confirmHide(siteId, data.first, data.second)
+                }
+            },
+        )
+        view.evaluateJavascript(PICK_JS) {
+            if (pickerPort === ports[0]) {
+                view.postWebMessage(WebMessage("ink-pick", arrayOf(ports[1])), origin.toUri())
+            }
+        }
         Toast.makeText(context, "Коснитесь блока, который нужно скрыть", Toast.LENGTH_SHORT).show()
     }
 
     fun stopPicker() {
-        picking = false
-        onPicking(false)
+        resetPicker()
         runCatching { main?.evaluateJavascript(STOP_PICK_JS, null) }
     }
 
     fun createMain(): WebView {
-        val view = WebView(context)
+        val view =
+            object : WebView(context) {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    if (event.actionMasked == MotionEvent.ACTION_MOVE) position?.userScroll()
+                    return super.dispatchTouchEvent(event)
+                }
+            }
+        val reading = ReadingPosition(view)
+        position = reading
+        view.setOnScrollChangeListener { _, _, y, _, oldY ->
+            if (y != oldY) reading.scrolled()
+        }
         applySettings(view)
-        view.addJavascriptInterface(PickerBridge(), "InkPicker")
         view.webViewClient = buildClient()
-        view.webChromeClient = buildChrome()
+        view.webChromeClient = buildChrome(view)
         main = view
         return view
     }
@@ -400,18 +446,15 @@ internal class WebEngineState(private val context: Context) {
         view.isVerticalScrollBarEnabled = true
         view.scrollBarStyle = WebView.SCROLLBARS_INSIDE_OVERLAY
         view.isScrollbarFadingEnabled = true
+        view.configureWebContent()
         view.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = true
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
@@ -419,8 +462,6 @@ internal class WebEngineState(private val context: Context) {
             userAgentString = USER_AGENT
             setOffscreenPreRaster(true)
             // Страница не должна читать локальные файлы и content:// — доступны только http(s).
-            allowFileAccess = false
-            allowContentAccess = false
             allowFileAccessFromFileURLs = false
             allowUniversalAccessFromFileURLs = false
         }
@@ -470,6 +511,7 @@ internal class WebEngineState(private val context: Context) {
                 url: String?,
                 favicon: Bitmap?,
             ) {
+                invalidatePage(view)
                 UrlTools.host(url.orEmpty())?.let { pageHosts[view] = it }
                 applyAdBlock(view, url, inject = false)
                 if (view !== main) {
@@ -501,14 +543,10 @@ internal class WebEngineState(private val context: Context) {
                 AdBlock.publishCounter()
                 if (url != null && isWebUrl(url)) {
                     // Один вызов вместо четырёх: плавность, постоянное хранилище, скрытые блоки,
-                    // автоочистка и режим выбора — всё в одном скрипте, меньше переходов в JS.
+                    // автоочистка — всё в одном скрипте, меньше переходов в JS.
                     view.evaluateJavascript(pageReadyScript(), null)
                 }
-                if (url != null) {
-                    takeScrollFor(url)?.let { y ->
-                        view.evaluateJavascript("window.scrollTo(0, ${y.toInt()})", null)
-                    }
-                }
+                if (url != null && error == null) site?.let { position?.ready(url, it.id) }
             }
 
             override fun doUpdateVisitedHistory(
@@ -516,7 +554,10 @@ internal class WebEngineState(private val context: Context) {
                 url: String?,
                 isReload: Boolean,
             ) {
-                if (view === main) currentUrl = url
+                if (view === main) {
+                    currentUrl = url
+                    if (!loading && url != null && error == null) site?.let { position?.ready(url, it.id) }
+                }
             }
 
             override fun onRenderProcessGone(
@@ -554,7 +595,7 @@ internal class WebEngineState(private val context: Context) {
             }
         }
 
-    private fun buildChrome(): WebChromeClient =
+    private fun buildChrome(owner: WebView): WebChromeClient =
         object : WebChromeClient() {
             override fun onProgressChanged(
                 view: WebView,
@@ -590,10 +631,12 @@ internal class WebEngineState(private val context: Context) {
                 val popupView = WebView(context)
                 applySettings(popupView)
                 popupView.webViewClient = buildClient()
-                popupView.webChromeClient = buildChrome()
+                popupView.webChromeClient = buildChrome(popupView)
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                 // Вложенный попап заменяет предыдущий: старый WebView надо освободить.
                 val previous = popup
+                media.activate(null)
+                previous?.let { invalidatePage(it) }
                 popup = popupView
                 popupTitle = null
                 if (previous != null && previous !== popupView) destroyLater(previous)
@@ -611,15 +654,20 @@ internal class WebEngineState(private val context: Context) {
                 callback: ValueCallback<Array<Uri>>,
                 params: WebChromeClient.FileChooserParams,
             ): Boolean {
-                // Незакрытый предыдущий запрос отменяем, иначе input навсегда останется «занятым».
-                chooser?.callback?.onReceiveValue(null)
-                chooser = FileChooserRequest(callback, params)
+                if (chooser != null || view !== (popup ?: main) || httpsOrigin(view.url) == null) {
+                    callback.onReceiveValue(null)
+                    return true
+                }
+                chooser = FileChooserRequest(view, callback, params)
                 return true
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
-                // Решение принимает композиция: она запрашивает системные разрешения и отвечает сайту.
-                permissionHandler(request)
+                if (owner === (popup ?: main)) media.request(owner, request) else request.deny()
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                media.cancel(request)
             }
 
             override fun onGeolocationPermissionsShowPrompt(
@@ -715,6 +763,8 @@ internal class WebEngineState(private val context: Context) {
 
     fun closePopup() {
         val view = popup ?: return
+        media.activate(null)
+        invalidatePage(view)
         popup = null
         popupTitle = null
         popupLeftSite.remove(view)
@@ -750,7 +800,7 @@ internal class WebEngineState(private val context: Context) {
     }
 
     fun cancelChooser() {
-        takeChooser()?.callback?.onReceiveValue(null)
+        takeChooser()?.invalidate()
     }
 
     private fun enqueueDialog(dialog: JsDialogRequest) {
@@ -765,9 +815,18 @@ internal class WebEngineState(private val context: Context) {
 
 /** Запрос выбора файла из onShowFileChooser. */
 internal class FileChooserRequest(
-    val callback: ValueCallback<Array<Uri>>,
+    val owner: WebView,
+    private var callback: ValueCallback<Array<Uri>>?,
     private val params: WebChromeClient.FileChooserParams,
 ) {
+    fun complete(result: Array<Uri>?) {
+        val pending = callback ?: return
+        callback = null
+        pending.onReceiveValue(result)
+    }
+
+    fun invalidate() = complete(null)
+
     fun intent(): Intent {
         val types: List<String> = params.acceptTypes?.filter { it.contains("/") }.orEmpty()
         return Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -839,14 +898,29 @@ internal fun allGranted(
         ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
+internal fun parseSelection(raw: String?): Pair<String, String>? {
+    if (raw == null || raw.length > 4096) return null
+    val values = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+    val selector = values.opt(0) as? String ?: return null
+    val label = values.opt(1) as? String ?: return null
+    if (selector.isBlank() || selector.length > 1024 || selector.any { it.isISOControl() || it in "{};" }) return null
+    return selector to label.take(200)
+}
+
+internal fun safeUpload(uri: Uri?): Uri? {
+    if (uri?.scheme != "content" || uri.host.isNullOrBlank()) return null
+    if (uri.host == "${BuildConfig.APPLICATION_ID}.updates") return null
+    return uri
+}
+
 internal fun collectUris(result: ActivityResult): Array<Uri>? {
     if (result.resultCode != android.app.Activity.RESULT_OK) return null
     val data = result.data ?: return null
     val clip = data.clipData
     if (clip != null && clip.itemCount > 0) {
-        return Array(clip.itemCount) { index -> clip.getItemAt(index).uri }
+        return Array(clip.itemCount) { index -> safeUpload(clip.getItemAt(index).uri) ?: return null }
     }
-    return data.data?.let { arrayOf(it) }
+    return safeUpload(data.data)?.let { arrayOf(it) }
 }
 
 internal fun isWebUrl(url: String): Boolean = url.startsWith("http://") || url.startsWith("https://")
@@ -929,6 +1003,13 @@ internal const val PICK_JS = """
 (function () {
   if (window.__inkPicker) { return; }
   window.__inkPicker = true;
+  var port = null;
+  function connect(e) {
+    if (e.data !== 'ink-pick' || !e.ports.length || port) return;
+    port = e.ports[0];
+    window.removeEventListener('message', connect);
+  }
+  window.addEventListener('message', connect);
   window.__inkSel = null;
 
   // Короткий и устойчивый селектор: якорные атрибуты, иначе путь тег:nth-of-type.
@@ -996,7 +1077,7 @@ internal const val PICK_JS = """
     e.stopPropagation();
     var el = e.target;
     paint(el);
-    try { InkPicker.onPicked(selectorFor(el), describe(el)); } catch (err) {}
+    if (port && e.isTrusted) port.postMessage(JSON.stringify([selectorFor(el), describe(el)]));
   }
 
   document.addEventListener('mousemove', onMove, true);
@@ -1008,6 +1089,8 @@ internal const val PICK_JS = """
     document.removeEventListener('touchstart', onTouch, true);
     document.removeEventListener('click', onClick, true);
     clearPaint();
+    window.removeEventListener('message', connect);
+    if (port) port.close();
     window.__inkPicker = false;
   };
 })();

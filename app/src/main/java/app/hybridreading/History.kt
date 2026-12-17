@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 
 /**
  * История посещений и закладки.
@@ -38,7 +39,7 @@ object History {
         lines.removeAll { it.substringBefore('\t') == url }
         lines.add(0, row)
         while (lines.size > MAX) lines.removeAt(lines.size - 1)
-        prefs.edit().putString(KEY_HISTORY, lines.joinToString("\n")).apply()
+        prefs.edit { putString(KEY_HISTORY, lines.joinToString("\n")) }
     }
 
     fun list(
@@ -63,7 +64,7 @@ object History {
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_HISTORY).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_HISTORY) }
     }
 
     // --- закладки
@@ -124,9 +125,7 @@ object History {
     ) {
         val text = items.joinToString("\n") { it.url + "\t" + it.title }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_BOOKMARKS, text)
-            .apply()
+            .edit { putString(KEY_BOOKMARKS, text) }
         bookmarkRevision++
     }
 }

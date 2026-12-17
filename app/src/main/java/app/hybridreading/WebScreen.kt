@@ -53,7 +53,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import java.lang.ref.WeakReference
 
 /** Один WebView на всё приложение: из Activity к нему обращаются back-обработчик и intent'ы. */
@@ -160,16 +160,7 @@ fun WebScreen(
     val appearance = LocalAppAppearance.current
     val engine = remember { WebEngineState(context) }
 
-    // Камера/микрофон: страница просит доступ, спрашиваем разрешение у системы и отдаём ответ сайту.
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions(),
-        ) {
-            val request = engine.pendingPermission
-            engine.pendingPermission = null
-            if (request == null) return@rememberLauncherForActivityResult
-            if (allGranted(context, request)) grantSupported(request) else request.deny()
-        }
+    MediaPermissionDialog(engine.media)
 
     // Номер поколения WebView: ++ после краша рендерера — композиция соберёт новый.
     val generation = engine.generation
@@ -230,13 +221,13 @@ fun WebScreen(
 
     fun insetForSearch() {
         val params = webView.layoutParams as? FrameLayout.LayoutParams ?: return
-        val browserHeight = if (browserBar.visibility == View.VISIBLE) browserBar.height else 0
+        val browserHeight = if (browserBar.isVisible) browserBar.height else 0
         val searchParams = findBar.layoutParams as FrameLayout.LayoutParams
         if (searchParams.topMargin != browserHeight) {
             searchParams.topMargin = browserHeight
             findBar.layoutParams = searchParams
         }
-        val margin = browserHeight + if (findBar.visibility == View.VISIBLE) findBar.height else 0
+        val margin = browserHeight + if (findBar.isVisible) findBar.height else 0
         val pickerParams = pickerBar.layoutParams as FrameLayout.LayoutParams
         if (pickerParams.topMargin != browserHeight + context.dp(8)) {
             pickerParams.topMargin = browserHeight + context.dp(8)
@@ -323,28 +314,12 @@ fun WebScreen(
         engine.onPicking = { picking ->
             pickerBar.visibility = if (picking) View.VISIBLE else View.GONE
         }
+        if (!active && webView.isVisible) engine.savePosition()
         engine.site = site
         engine.applyDisplay(site, webView)
         engine.onTitle = onPageTitle
         engine.onPageSeen = onPageSeen
-        engine.permissionHandler = { request ->
-            val needed = requiredPermissions(request)
-            when {
-                // Камеру/микрофон без https не отдаём.
-                request.origin?.toString()?.startsWith("https://") != true -> request.deny()
-                // Второй запрос не должен затирать первый: незакрытый getUserMedia завис бы навсегда.
-                engine.pendingPermission != null -> request.deny()
-                needed.all {
-                    ContextCompat.checkSelfPermission(context, it) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                } ->
-                    grantSupported(request)
-                else -> {
-                    engine.pendingPermission = request
-                    permissionLauncher.launch(needed.toTypedArray())
-                }
-            }
-        }
+        engine.media.activate(if (active) engine.popup ?: webView else null)
         webView.visibility = if (active) View.VISIBLE else View.INVISIBLE
     }
 
@@ -393,14 +368,19 @@ fun WebScreen(
 
     // Смена сайта в меню: закрываем чужой попап и грузим адрес, только если он действительно другой.
     // На самом первом запуске открываем не корень сайта, а страницу, где пользователь остановился.
+    var lastGeneration by remember { mutableIntStateOf(generation) }
     var firstLoad by remember { mutableStateOf(true) }
     LaunchedEffect(site.id, generation) {
         engine.closePopup()
-        val target = if (firstLoad) (startUrl ?: site.url) else site.url
+        val target =
+            when {
+                firstLoad -> startUrl ?: site.url
+                generation != lastGeneration -> engine.currentUrl?.takeIf(::isWebUrl) ?: site.url
+                else -> site.url
+            }
+        lastGeneration = generation
         firstLoad = false
         if (!sameUrl(webView.url, target)) {
-            val scroll = if (target == startUrl) ReadingState.scrollFor(context, target) else -1f
-            if (scroll > 0f) engine.restoreScroll = target to scroll
             webView.loadUrl(target)
         }
     }
@@ -418,7 +398,7 @@ fun WebScreen(
     val filePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val request = engine.takeChooser() ?: return@rememberLauncherForActivityResult
-            request.callback.onReceiveValue(collectUris(result))
+            request.complete(collectUris(result))
         }
 
     LaunchedEffect(engine.chooser) {
@@ -426,7 +406,7 @@ fun WebScreen(
         val started = runCatching { filePicker.launch(request.intent()) }.isSuccess
         if (!started) {
             // Нет приложения для выбора файлов — обязательно отвечаем null, иначе input зависнет.
-            engine.takeChooser()?.callback?.onReceiveValue(null)
+            engine.takeChooser()?.invalidate()
         }
     }
 

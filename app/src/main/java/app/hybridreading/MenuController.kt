@@ -20,6 +20,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.edit
 
 /** A docked draggable button opens two inward arcs without changing its saved anchor. */
 class MenuController(private val context: Context, private val parent: FrameLayout) {
@@ -357,10 +358,11 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         }
         handle?.visibility = if (hidden && !expanded) View.VISIBLE else View.GONE
         handle?.layoutParams =
-            FrameLayout.LayoutParams(size, size + dp(28)).apply {
-                gravity = Gravity.TOP or if (leftSide) Gravity.LEFT else Gravity.RIGHT
-                topMargin = anchorY - (size + dp(28)) / 2
-            }
+            position(
+                left = if (leftSide) 0 else parent.width - size,
+                top = anchorY - (size + dp(28)) / 2,
+                height = size + dp(28),
+            )
         root.isClickable = expanded || closing
         root.requestLayout()
         if (cancelAnimation && wasClosing && !expanded) scheduleHide()
@@ -372,7 +374,8 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         width: Int = size,
         height: Int = size,
     ) = FrameLayout.LayoutParams(width, height).apply {
-        gravity = Gravity.TOP or Gravity.LEFT
+        // Drag and hit testing use physical coordinates measured from the left edge.
+        gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
         leftMargin = left
         topMargin = top
     }
@@ -525,12 +528,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
             val params = view.layoutParams as FrameLayout.LayoutParams
             val width = params.width.toFloat()
             val height = params.height.toFloat()
-            val left =
-                if ((params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
-                    parent.width - params.rightMargin - width
-                } else {
-                    params.leftMargin.toFloat()
-                }
+            val left = params.leftMargin.toFloat()
             val top = params.topMargin.toFloat()
             val scaledLeft = left + view.translationX + width * (1f - view.scaleX) / 2
             val scaledTop = top + view.translationY + height * (1f - view.scaleY) / 2
@@ -593,9 +591,11 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     private fun cancelHide() = handler.removeCallbacks(hideTask)
 
     private fun save() {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("left", leftSide).putInt("edge", if (hidden) dp(8) else edgeMargin)
-            .putInt("bottom", bottomMargin).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean("left", leftSide)
+            putInt("edge", if (hidden) dp(8) else edgeMargin)
+            putInt("bottom", bottomMargin)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

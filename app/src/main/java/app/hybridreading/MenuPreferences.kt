@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,9 +60,12 @@ internal object MenuPreferences {
         options: MenuOptions,
     ) {
         val value = normalized(options)
-        prefs(context).edit().putString("order", value.order.joinToString(","))
-            .putBoolean("left", value.leftSide).putBoolean("locked", value.locked)
-            .putLong("hideDelay", value.hideDelayMillis).apply()
+        prefs(context).edit {
+            putString("order", value.order.joinToString(","))
+            putBoolean("left", value.leftSide)
+            putBoolean("locked", value.locked)
+            putLong("hideDelay", value.hideDelayMillis)
+        }
         revision++
     }
 

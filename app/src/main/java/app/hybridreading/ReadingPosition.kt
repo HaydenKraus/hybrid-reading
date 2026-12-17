@@ -1,0 +1,77 @@
+package app.hybridreading
+
+import android.webkit.WebView
+import kotlin.math.roundToInt
+
+/** Координаты WebView физические, а старые позиции из window.scrollY хранятся в CSS-пикселях. */
+internal class ReadingPosition(private val view: WebView) {
+    private var page: String? = null
+    private var siteId = ""
+    private var target = 0f
+    private var retries = 0
+    private var stableChecks = 0
+    private val checkpoint = Runnable { save() }
+    private val restore = Runnable { tryRestore() }
+
+    fun clear() {
+        view.removeCallbacks(checkpoint)
+        view.removeCallbacks(restore)
+        page = null
+        target = 0f
+    }
+
+    fun ready(
+        url: String,
+        id: String,
+    ) {
+        if (page == url || url != view.url || !isWebUrl(url)) return
+        clear()
+        page = url
+        siteId = if (id.startsWith("browse:")) "" else id
+        target = ReadingState.scrollFor(view.context, url).coerceAtLeast(0f)
+        if (target > 0) {
+            retries = 60
+            stableChecks = 0
+            view.post(restore)
+        }
+        save()
+    }
+
+    fun userScroll() {
+        target = 0f
+        view.removeCallbacks(restore)
+    }
+
+    fun scrolled() {
+        if (page == null || (target > 0f && retries > 0)) return
+        target = 0f
+        view.removeCallbacks(checkpoint)
+        view.postDelayed(checkpoint, 400)
+    }
+
+    private fun tryRestore() {
+        if (target <= 0f || page != view.url) return
+        val y = (target * view.scale).roundToInt()
+        // WebView может сдвинуть текст после первого кадра, когда применит стили и якоря.
+        if (view.scrollY == y && y > 0) {
+            if (++stableChecks >= 5) {
+                target = 0f
+                return
+            }
+        } else {
+            stableChecks = 0
+            view.scrollTo(0, y)
+        }
+        if (--retries > 0) {
+            view.postDelayed(restore, 250)
+        }
+    }
+
+    fun save() {
+        val url = page ?: return
+        if (view.url != url || !view.isShown) return
+        // Не записываем ноль, пока картинки и текст ещё не создали достаточную высоту.
+        val scroll = if (target > 0f) target else view.scrollY / view.scale
+        ReadingState.save(view.context, url, scroll, siteId)
+    }
+}

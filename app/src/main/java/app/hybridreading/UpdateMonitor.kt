@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -50,7 +51,7 @@ object UpdateMonitor {
             PackageManager.PERMISSION_GRANTED
 
     fun markPermissionRequested(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PERMISSION_REQUESTED, true).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(PERMISSION_REQUESTED, true) }
     }
 
     @Synchronized
@@ -58,7 +59,7 @@ object UpdateMonitor {
         context: Context,
         enabled: Boolean,
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(ENABLED, enabled) }
         if (enabled) {
             schedule(context)
             val immediate =
@@ -152,7 +153,7 @@ object UpdateMonitor {
                 .build()
         return try {
             notifications.notify(NOTIFICATION_ID, notification)
-            prefs.edit().putString(LAST_NOTIFIED_TAG, release.tag).apply()
+            prefs.edit { putString(LAST_NOTIFIED_TAG, release.tag) }
             true
         } catch (_: SecurityException) {
             // Системное разрешение могло измениться между проверкой и notify; повторим в следующий раз.

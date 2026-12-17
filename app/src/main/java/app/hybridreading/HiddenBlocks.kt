@@ -2,6 +2,7 @@ package app.hybridreading
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 /**
  * Скрытые пользователем блоки: CSS-селекторы, которые прячутся на страницах конкретного сайта.
@@ -42,7 +43,7 @@ object HiddenBlocks {
         if (clean.isEmpty()) return false
         val current = get(context, siteId)
         if (clean in current) return false
-        prefs(context).edit().putString(siteId, (current + clean).joinToString("\n")).apply()
+        prefs(context).edit { putString(siteId, (current + clean).joinToString("\n")) }
         return true
     }
 
@@ -55,9 +56,9 @@ object HiddenBlocks {
         val updated = current.filterNot { it == selector.trim() }
         if (updated.size == current.size) return
         if (updated.isEmpty()) {
-            prefs(context).edit().remove(siteId).apply()
+            prefs(context).edit { remove(siteId) }
         } else {
-            prefs(context).edit().putString(siteId, updated.joinToString("\n")).apply()
+            prefs(context).edit { putString(siteId, updated.joinToString("\n")) }
         }
     }
 
@@ -65,18 +66,18 @@ object HiddenBlocks {
         context: Context,
         rules: Map<String, List<String>>,
     ) {
-        val editor = prefs(context).edit()
-        for ((id, selectors) in rules) {
-            if (selectors.isEmpty()) editor.remove(id) else editor.putString(id, selectors.joinToString("\n"))
+        prefs(context).edit {
+            for ((id, selectors) in rules) {
+                if (selectors.isEmpty()) remove(id) else putString(id, selectors.joinToString("\n"))
+            }
         }
-        editor.apply()
     }
 
     fun clear(
         context: Context,
         siteId: String,
     ) {
-        prefs(context).edit().remove(siteId).apply()
+        prefs(context).edit { remove(siteId) }
     }
 
     /** CSS, который прячет все сохранённые блоки сайта. */

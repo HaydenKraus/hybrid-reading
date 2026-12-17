@@ -50,7 +50,10 @@ class MainActivity : ComponentActivity() {
                 intent: Intent?,
             ) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> WebHolder.onScreenOff()
+                    Intent.ACTION_SCREEN_OFF -> {
+                        WebHolder.engineRef?.savePosition()
+                        WebHolder.onScreenOff()
+                    }
                     Intent.ACTION_SCREEN_ON -> {
                         val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                         WebHolder.onScreenOn(started)
@@ -61,8 +64,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingUrl = safeWebUrl(intent?.dataString)
-        pendingUpdates = intent?.action == UpdateMonitor.ACTION_SHOW_UPDATES
+        pendingUrl = if (savedInstanceState == null) safeWebUrl(intent?.dataString) else null
+        pendingUpdates = savedInstanceState == null && intent?.action == UpdateMonitor.ACTION_SHOW_UPDATES
         ContextCompat.registerReceiver(
             this,
             screenReceiver,
@@ -94,13 +97,15 @@ class MainActivity : ComponentActivity() {
                         // Утром открываем ту страницу, где остановились, а не корень сайта.
                         val startUrl =
                             remember {
-                                SitesStore.active.value?.let { ReadingState.lastUrl(context, it.url) }
+                                val active = SitesStore.active.value
+                                ReadingState.resumeUrl(context, active?.id, active?.url)
                             }
-                        val firstRun = remember { SitesStore.sites.value.isEmpty() }
+                        val browseUrl = remember { ReadingState.browseUrl(context) }
                         AppRoot(
                             pendingUrl = pendingUrl,
                             startUrl = startUrl,
-                            startAtHome = firstRun || remember { ReadingState.wasHome(context) },
+                            startAtHome = remember { ReadingState.wasHome(context) },
+                            browseUrl = browseUrl,
                             onPendingHandled = { pendingUrl = null },
                             onExit = { finish() },
                             showUpdates = pendingUpdates,
@@ -120,10 +125,15 @@ class MainActivity : ComponentActivity() {
         WebHolder.webView?.onResume()
     }
 
+    override fun onPause() {
+        WebHolder.engineRef?.savePosition()
+        super.onPause()
+    }
+
     // Куки сбрасываем на диск в фоне: синхронный flush() в onStop — это дисковый I/O в главном потоке.
     override fun onStop() {
         // Запоминаем место чтения: если систему ночью всё-таки выгрузит, откроем ту же страницу.
-        WebHolder.webView?.let { ReadingState.remember(it, this) }
+        WebHolder.engineRef?.savePosition()
         // И то, где пользователь был: на главной странице или на сайте.
         ReadingState.saveHome(this, UiState.atHome)
         // История чтения для домашней страницы: адрес, заголовок и сайт.
@@ -179,6 +189,7 @@ private fun AppRoot(
     pendingUrl: String?,
     startUrl: String?,
     startAtHome: Boolean,
+    browseUrl: String?,
     onPendingHandled: () -> Unit,
     onExit: () -> Unit,
     showUpdates: Boolean,
@@ -187,14 +198,16 @@ private fun AppRoot(
     val site by SitesStore.active.collectAsState()
     val sites by SitesStore.sites.collectAsState()
     val context = LocalContext.current
-    var browseSite by remember { mutableStateOf<Site?>(null) }
+    var browseSite by remember {
+        mutableStateOf(browseUrl?.let { Site("browse:0", "Поиск", it) })
+    }
     val currentSite = browseSite ?: site
     var addPage by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     var drawer by remember { mutableStateOf(false) }
     var historyScreen by remember { mutableStateOf(false) }
     var settingsRequest by remember { mutableStateOf(false) }
-    var home by remember { mutableStateOf(startAtHome || site == null) }
+    var home by remember { mutableStateOf(startAtHome || currentSite == null) }
     var reloadToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(showUpdates) {
@@ -209,7 +222,10 @@ private fun AppRoot(
     LaunchedEffect(currentSite) { if (currentSite == null) home = true }
 
     // Какое состояние показывать при следующем запуске (главная или сайт).
-    LaunchedEffect(home) { UiState.atHome = home }
+    LaunchedEffect(home) {
+        UiState.atHome = home
+        ReadingState.saveHome(context, home)
+    }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -241,7 +257,7 @@ private fun AppRoot(
     LaunchedEffect(loadRequest) {
         val target = loadRequest ?: return@LaunchedEffect
         withFrameNanos { }
-        WebHolder.webView?.loadUrl(target)
+        WebHolder.webView?.let { if (it.url != target) it.loadUrl(target) }
         loadRequest = null
     }
 

@@ -1,7 +1,7 @@
 package app.hybridreading
 
 import android.content.Context
-import android.webkit.WebView
+import androidx.core.content.edit
 
 /**
  * Где пользователь остановился: адрес страницы и позиция прокрутки.
@@ -13,39 +13,46 @@ object ReadingState {
     private const val PREFS = "reading_state"
     private const val KEY_URL = "url"
     private const val KEY_SCROLL = "scroll"
-    private const val KEY_TIME = "time"
+    private const val KEY_SITE = "site"
+    private const val KEY_POSITIONS = "positions"
+    private const val POSITION_PREFIX = "scroll:"
     private const val KEY_HOME = "was_home"
     private const val KEY_RECENT = "recent"
     private const val MAX_RECENT = 12
 
-    /** Считаем позицию актуальной трое суток. */
-    private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
-
+    /** Прокрутка в CSS-пикселях. Пустой siteId обозначает свободный просмотр. */
     fun save(
         context: Context,
         url: String,
         scroll: Float,
+        siteId: String,
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_URL, url)
-            .putFloat(KEY_SCROLL, scroll)
-            .putLong(KEY_TIME, System.currentTimeMillis())
-            .apply()
-    }
-
-    /** Позиция прокрутки спрашивается у страницы асинхронно, поэтому сохраняем через колбэк. */
-    fun remember(
-        webView: WebView,
-        context: Context,
-    ) {
-        val url = webView.url ?: return
-        if (!url.startsWith("http")) return
-        val app = context.applicationContext
-        webView.evaluateJavascript(
-            "(function(){try{return String(Math.round(window.scrollY||0))}catch(e){return '0'}})()",
-        ) { raw ->
-            val scroll = raw?.trim('"')?.toFloatOrNull() ?: 0f
-            save(app, url, scroll)
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        if ('\n' in url || '\r' in url || !scroll.isFinite() || scroll < 0f) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previous = prefs.getString(KEY_URL, null)
+        val migrate = previous != null && !prefs.contains(KEY_SITE)
+        prefs.edit {
+            if (previous != url || migrate) {
+                val order =
+                    prefs.getString(KEY_POSITIONS, null).orEmpty().lines().filter { it.isNotEmpty() }.toMutableList()
+                if (migrate && previous != null) {
+                    val legacy = prefs.getFloat(KEY_SCROLL, -1f)
+                    if (legacy >= 0f) {
+                        order.add(previous)
+                        putFloat(POSITION_PREFIX + previous, legacy)
+                    }
+                    remove(KEY_SCROLL)
+                    remove("time")
+                }
+                order.remove(url)
+                order.add(0, url)
+                while (order.size > MAX_RECENT) remove(POSITION_PREFIX + order.removeAt(order.lastIndex))
+                putString(KEY_POSITIONS, order.joinToString("\n"))
+            }
+            putString(KEY_URL, url)
+            putString(KEY_SITE, siteId)
+            putFloat(POSITION_PREFIX + url, scroll)
         }
     }
 
@@ -69,7 +76,7 @@ object ReadingState {
         lines.removeAll { it.substringBefore('\t') == url }
         lines.add(0, entry)
         while (lines.size > MAX_RECENT) lines.removeAt(lines.size - 1)
-        prefs.edit().putString(KEY_RECENT, lines.joinToString("\n")).apply()
+        prefs.edit { putString(KEY_RECENT, lines.joinToString("\n")) }
     }
 
     /** Свежие страницы для домашней страницы, новые сверху. */
@@ -79,14 +86,12 @@ object ReadingState {
     ): List<Recent> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_RECENT, null) ?: return emptyList()
-        val now = System.currentTimeMillis()
         return raw.lineSequence()
             .filter { it.isNotBlank() }
             .mapNotNull { line ->
                 val parts = line.split('\t')
                 if (parts.size < 4) return@mapNotNull null
                 val time = parts[3].toLongOrNull() ?: return@mapNotNull null
-                if (now - time > MAX_AGE_MS) return@mapNotNull null
                 Recent(parts[0], parts[1], parts[2], time)
             }
             .take(limit)
@@ -103,19 +108,28 @@ object ReadingState {
                 .lineSequence()
                 .filter { it.isNotBlank() && it.substringBefore('\t') != url }
                 .joinToString("\n")
-        prefs.edit().putString(KEY_RECENT, kept).apply()
+        prefs.edit { putString(KEY_RECENT, kept) }
     }
 
-    /** Последняя страница, если запись свежая и относится к тому же сайту, что и [siteUrl]. */
-    fun lastUrl(
+    /** Старые версии сохраняли URL без идентификатора сайта. */
+    fun resumeUrl(
         context: Context,
-        siteUrl: String,
+        activeId: String?,
+        activeUrl: String?,
     ): String? {
+        if (activeId.isNullOrEmpty()) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val url = prefs.getString(KEY_URL, null) ?: return null
-        if (!isFresh(prefs.getLong(KEY_TIME, 0))) return null
-        if (UrlTools.host(url) != UrlTools.host(siteUrl)) return null
-        return url
+        val siteId = prefs.getString(KEY_SITE, null)
+        if (siteId != null) return url.takeIf { siteId == activeId }
+        val host = activeUrl?.let(UrlTools::host) ?: return null
+        return url.takeIf { UrlTools.host(it) == host }
+    }
+
+    fun browseUrl(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_SITE, null) != "") return null
+        return prefs.getString(KEY_URL, null)
     }
 
     /** Сохранённая прокрутка для [url]; -1, если восстанавливать нечего. */
@@ -124,9 +138,10 @@ object ReadingState {
         url: String,
     ): Float {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString(KEY_URL, null) != url) return -1f
-        if (!isFresh(prefs.getLong(KEY_TIME, 0))) return -1f
-        return prefs.getFloat(KEY_SCROLL, -1f)
+        if (!prefs.contains(KEY_SITE) && prefs.getString(KEY_URL, null) == url) {
+            return prefs.getFloat(KEY_SCROLL, -1f)
+        }
+        return prefs.getFloat(POSITION_PREFIX + url, -1f)
     }
 
     /** Запоминает, был ли пользователь на домашней странице, а не на сайте. */
@@ -134,16 +149,9 @@ object ReadingState {
         context: Context,
         atHome: Boolean,
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_HOME, atHome)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_HOME, atHome) }
     }
 
     fun wasHome(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HOME, false)
-
-    private fun isFresh(time: Long): Boolean {
-        val age = System.currentTimeMillis() - time
-        return time > 0 && age in 0..MAX_AGE_MS
-    }
 }

@@ -16,9 +16,11 @@ import android.widget.Toast
 /** Native address controls remain above the WebView on devices where Compose overlays do not. */
 internal class BrowserBar(
     context: Context,
-    private val page: WebView,
+    private val page: WebView?,
     private val onAdd: (String, String) -> Unit,
 ) : LinearLayout(context) {
+    constructor(context: Context) : this(context, null, { _, _ -> })
+
     private val address =
         EditText(context).apply {
             hint = "Поиск или адрес"
@@ -65,7 +67,7 @@ internal class BrowserBar(
                 )
                 addView(
                     action("Добавить в сайты") {
-                        currentAddress()?.let { onAdd(it, page.title.orEmpty()) }
+                        currentAddress()?.let { onAdd(it, page?.title.orEmpty()) }
                     },
                     actionParams(0, 1f),
                 )
@@ -95,7 +97,7 @@ internal class BrowserBar(
             buttons += this
         }
 
-    private fun currentAddress(): String? = page.url?.takeIf { UrlTools.normalize(it) != null }
+    private fun currentAddress(): String? = page?.url?.takeIf { UrlTools.normalize(it) != null }
 
     private fun navigate() {
         val target = SearchAddress.resolve(address.text.toString())
@@ -107,7 +109,7 @@ internal class BrowserBar(
         address.clearFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.hideSoftInputFromWindow(windowToken, 0)
-        page.loadUrl(target)
+        page?.loadUrl(target)
     }
 
     fun showAddress(url: String?) {

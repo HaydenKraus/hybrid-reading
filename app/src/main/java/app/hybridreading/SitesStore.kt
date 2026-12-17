@@ -2,6 +2,7 @@ package app.hybridreading
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,7 +53,7 @@ object SitesStore {
         if (_active.value?.id == id) return
         val site = _sites.value.firstOrNull { it.id == id } ?: return
         _active.value = site
-        prefs?.edit()?.putString(KEY_ACTIVE, id)?.apply()
+        prefs?.edit { putString(KEY_ACTIVE, id) }
     }
 
     fun add(
@@ -140,10 +141,10 @@ object SitesStore {
                 ?: _active.value?.let { current -> list.firstOrNull { it.id == current.id } }
                 ?: list.firstOrNull()
         _active.value = active
-        prefs?.edit()
-            ?.putString(KEY_LIST, encodeSites(list))
-            ?.putString(KEY_ACTIVE, active?.id ?: "")
-            ?.apply()
+        prefs?.edit {
+            putString(KEY_LIST, encodeSites(list))
+            putString(KEY_ACTIVE, active?.id ?: "")
+        }
     }
 }
 

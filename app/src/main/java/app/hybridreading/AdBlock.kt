@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -98,7 +99,7 @@ internal object AdBlock {
         if (enabled == value) return
         enabled = value
         networkEnabled = value
-        prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
+        prefs(context).edit { putBoolean(KEY_ENABLED, value) }
         if (value) prepare(context)
     }
 
@@ -108,7 +109,7 @@ internal object AdBlock {
     ) {
         if (cosmetic == value) return
         cosmetic = value
-        prefs(context).edit().putBoolean(KEY_COSMETIC, value).apply()
+        prefs(context).edit { putBoolean(KEY_COSMETIC, value) }
         if (value) prepare(context)
     }
 

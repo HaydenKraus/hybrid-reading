@@ -1,6 +1,7 @@
 package app.hybridreading
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,12 +71,12 @@ object AppearanceStore {
                 accents = appearance.accents.map { it or 0xFF000000.toInt() },
             )
         if (opaque == current.value) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt("background", opaque.background)
-            .putString("accents", opaque.accents.joinToString(","))
-            .putString("mode", opaque.mode.name)
-            .putString("buttonShape", opaque.buttonShape.name)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putInt("background", opaque.background)
+            putString("accents", opaque.accents.joinToString(","))
+            putString("mode", opaque.mode.name)
+            putString("buttonShape", opaque.buttonShape.name)
+        }
         current.value = opaque
     }
 }

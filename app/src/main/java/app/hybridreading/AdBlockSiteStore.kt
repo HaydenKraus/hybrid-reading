@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import org.json.JSONObject
 import java.net.IDN
 import java.util.Locale
@@ -141,7 +142,7 @@ internal object AdBlockSiteStore {
             json.put(host, JSONObject().put("network", policy.network).put("cosmetic", policy.cosmetic))
         }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_POLICIES, json.toString()).apply()
+            .edit { putString(KEY_POLICIES, json.toString()) }
     }
 
     private fun changed() {

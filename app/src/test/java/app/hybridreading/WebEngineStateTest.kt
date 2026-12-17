@@ -1,11 +1,13 @@
 package app.hybridreading
 
 import android.app.Activity
+import android.net.Uri
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +19,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WebEngineStateTest {
+    @Test
+    fun pickerRejectsInvalidOrOversizedPayloads() {
+        assertEquals("#chapter" to "Text", parseSelection("""["#chapter","Text"]"""))
+        assertNull(parseSelection("""["body{}","Text"]"""))
+        assertNull(parseSelection("x".repeat(4097)))
+        assertNull(parseSelection("[]"))
+    }
+
+    @Test
+    fun uploadsRequireExternalContentProvider() {
+        val document = Uri.parse("content://documents/item")
+        assertEquals(document, safeUpload(document))
+        assertNull(safeUpload(Uri.parse("file:///private")))
+        assertNull(safeUpload(Uri.parse("content://app.hybridreading.updates/item")))
+    }
+
     @Test
     fun externalNavigationRequiresAllowedSchemeAndMainFrameGesture() {
         assertTrue(canOpenExternal("tel", true, true))

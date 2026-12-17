@@ -16,9 +16,12 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.isVisible
 
 /** Native controls stay interactive above WebView on devices that reject Compose overlays. */
-internal class PageFindBar(context: Context, private val webView: WebView) : LinearLayout(context) {
+internal class PageFindBar(context: Context, private val webView: WebView?) : LinearLayout(context) {
+    constructor(context: Context) : this(context, null)
+
     private val searchHandler = Handler(Looper.getMainLooper())
     private val query = EditText(context)
     private val count = TextView(context)
@@ -58,7 +61,7 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
                     ) {
                         searchHandler.removeCallbacks(search)
                         updateCount(0, 0)
-                        if (visibility == View.VISIBLE && this@PageFindBar.visibility == View.VISIBLE) {
+                        if (isVisible && this@PageFindBar.isVisible) {
                             searchHandler.postDelayed(search, 180)
                         }
                     }
@@ -94,8 +97,8 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
             button.setPadding(0, 0, 0, 0)
             button.setOnClickListener { action() }
         }
-        setup(previous, "↑", "Предыдущее совпадение") { webView.findNext(false) }
-        setup(next, "↓", "Следующее совпадение") { webView.findNext(true) }
+        setup(previous, "↑", "Предыдущее совпадение") { webView?.findNext(false) }
+        setup(next, "↓", "Следующее совпадение") { webView?.findNext(true) }
         setup(close, "×", "Закрыть поиск") { close() }
         updateConfiguration(resources.configuration)
         updateCount(0, 0)
@@ -145,13 +148,13 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
 
     fun open() {
         visibility = View.VISIBLE
-        webView.setFindListener { active, total, finished ->
-            if (finished && visibility == View.VISIBLE) updateCount(active, total)
+        webView?.setFindListener { active, total, finished ->
+            if (finished && isVisible) updateCount(active, total)
         }
         onOpenChanged(true)
         query.requestFocus()
         post {
-            if (visibility == View.VISIBLE) {
+            if (isVisible) {
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT)
                 searchNow()
@@ -162,8 +165,8 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
     fun close() {
         searchHandler.removeCallbacks(search)
         visibility = View.GONE
-        webView.setFindListener(null)
-        webView.clearMatches()
+        webView?.setFindListener(null)
+        webView?.clearMatches()
         query.clearFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(windowToken, 0)
@@ -171,7 +174,7 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
     }
 
     fun refreshDocument() {
-        if (visibility == View.VISIBLE) {
+        if (isVisible) {
             searchHandler.removeCallbacks(search)
             searchHandler.post(search)
         }
@@ -179,7 +182,7 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
 
     fun dispose() {
         searchHandler.removeCallbacksAndMessages(null)
-        webView.setFindListener(null)
+        webView?.setFindListener(null)
     }
 
     fun applyAppearance(appearance: AppAppearance) {
@@ -195,13 +198,13 @@ internal class PageFindBar(context: Context, private val webView: WebView) : Lin
     }
 
     private fun searchNow() {
-        if (visibility != View.VISIBLE) return
+        if (!isVisible) return
         val text = query.text.toString()
         if (text.isEmpty()) {
-            webView.clearMatches()
+            webView?.clearMatches()
             updateCount(0, 0)
         } else {
-            webView.findAllAsync(text)
+            webView?.findAllAsync(text)
         }
     }
 

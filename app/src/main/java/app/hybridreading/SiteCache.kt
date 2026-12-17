@@ -1,6 +1,5 @@
 package app.hybridreading
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +9,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.edit
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
@@ -77,10 +77,10 @@ object SiteCache {
         }
         measure(context, url) { bytes ->
             if (bytes != null) {
-                prefs.edit()
-                    .putLong("b_$siteId", bytes)
-                    .putLong("t_$siteId", System.currentTimeMillis())
-                    .apply()
+                prefs.edit {
+                    putLong("b_$siteId", bytes)
+                    putLong("t_$siteId", System.currentTimeMillis())
+                }
             }
             onDone(bytes)
         }
@@ -105,7 +105,6 @@ object SiteCache {
      * Открывает сайт в скрытом WebView, выполняет [script] и возвращает строку отчёта
      * (`window.__inkCacheReport`). null — страница не загрузилась.
      */
-    @SuppressLint("SetJavaScriptEnabled")
     private fun run(
         context: Context,
         url: String,
@@ -114,8 +113,7 @@ object SiteCache {
         onReport: (String?) -> Unit,
     ) {
         val view = WebView(context.applicationContext)
-        view.settings.javaScriptEnabled = true
-        view.settings.domStorageEnabled = true
+        view.configureWebContent()
         view.setBackgroundColor(0)
 
         val ui = Handler(Looper.getMainLooper())
@@ -174,6 +172,10 @@ object SiteCache {
                 ) {
                     pageHost.set(UrlTools.host(pageUrl.orEmpty()))
                     if (finished || scriptStarted) return
+                    if (!sameHttpsOrigin(url, pageUrl) || !sameHttpsOrigin(url, v.url)) {
+                        finish(null)
+                        return
+                    }
                     scriptStarted = true
                     v.evaluateJavascript(script) {
                         if (!finished) pollReport()

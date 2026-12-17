@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.core.view.isVisible
 import kotlin.math.abs
 
 /** Observes reading gestures without treating restored/programmatic scroll positions as input. */
@@ -79,7 +80,7 @@ internal class ReadingGestureFrame(context: Context) : FrameLayout(context) {
         view: View,
         x: Float,
         y: Float,
-    ): Boolean = view.visibility == View.VISIBLE && x >= view.left && x < view.right && y >= view.top && y < view.bottom
+    ): Boolean = view.isVisible && x >= view.left && x < view.right && y >= view.top && y < view.bottom
 
     private fun clearGesture(cancelPage: Boolean = false) {
         if (cancelPage && heldOutsideMenu && scrolling) {
