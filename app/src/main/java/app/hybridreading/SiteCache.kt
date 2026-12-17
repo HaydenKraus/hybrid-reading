@@ -46,6 +46,7 @@ object SiteCache {
         url: String,
         onDone: (Int) -> Unit,
     ) {
+        SiteIcons.clear(context, url)
         run(context, url, CLEAR_ALL_JS, clearHttpCache = true) { report ->
             expireSiteCookies(url)
             onDone(deletedCount(report))

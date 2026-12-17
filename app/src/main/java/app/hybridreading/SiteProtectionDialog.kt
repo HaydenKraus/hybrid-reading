@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -64,7 +67,7 @@ internal fun SiteProtectionDialog(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(host, style = MaterialTheme.typography.titleMedium)
+                    ProtectionSection(R.drawable.ic_shield, host)
                     Text(
                         "Настройки действуют для этого домена и его www-адреса. Остальные сайты не меняются.",
                         style = MaterialTheme.typography.bodySmall,
@@ -94,6 +97,8 @@ internal fun SiteProtectionDialog(
                         Text(error, color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { AdBlock.prepare(context) }) { Text("Повторить загрузку правил") }
                     }
+                    HorizontalDivider()
+                    ProtectionSection(R.drawable.ic_settings, "Действия")
                     AccentButton(
                         onClick = {
                             AdBlockSiteStore.setPolicy(context, host, AdBlockSiteStore.Policy(false, false))
@@ -119,7 +124,8 @@ internal fun SiteProtectionDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Вернуть настройки по умолчанию") }
                     HorizontalDivider()
-                    Text("Заблокировано на этом сайте за запуск: $count")
+                    ProtectionSection(R.drawable.ic_history, "Журнал блокировок")
+                    Text("За этот запуск заблокировано запросов на сайте: $count")
                     Text(
                         "Журнал хранится только в памяти: до 100 последних запросов для всех сайтов. " +
                             "В нём только домены и типы, без адресов страниц и параметров.",
@@ -142,6 +148,25 @@ internal fun SiteProtectionDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProtectionSection(
+    icon: Int,
+    title: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
     }
 }
 

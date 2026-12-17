@@ -22,17 +22,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -217,7 +219,7 @@ fun HomeScreen(
                 navigationIcon = {
                     if (settingsOpen) {
                         IconButton(onClick = { settingsOpen = false }) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Назад к чтению")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад к чтению")
                         }
                     }
                 },
@@ -241,18 +243,17 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             state = if (settingsOpen) settingsScroll else readingScroll,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (settingsOpen) 12.dp else 6.dp),
         ) {
             if (settingsOpen) {
                 item("appearance") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "Внешний вид",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingsHeading(Icons.Filled.Edit, "Внешний вид")
                             Text(
                                 "Тема, цвета и форма кнопок.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -265,14 +266,30 @@ fun HomeScreen(
                     }
                 }
 
+                item("menu-settings") {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingsHeading(Icons.Filled.Menu, "Плавающее меню")
+                            Text(
+                                "Порядок действий, сторона экрана, закрепление и автоскрытие.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { menuSettingsOpen = true }) { Text("Настроить меню") }
+                        }
+                    }
+                }
+
                 item("adblock") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "Блокировка рекламы",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SettingsHeading(Icons.Filled.Lock, "Блокировка рекламы")
                             Text(
                                 "Реклама и трекеры: EasyList, EasyPrivacy и фильтры AdGuard. " +
                                     "Списки встроены в приложение.",
@@ -318,15 +335,14 @@ fun HomeScreen(
 
                 item("profile") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingsHeading(Icons.Filled.Person, "Профиль")
                             Text(
-                                "Профиль",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "Экспорт сохраняет сайты, лимиты кэша и скрытые блоки в файл; импорт возвращает их " +
-                                    "после переустановки. Куки и входы в файл не попадают.",
+                                "Сохраните сайты, закладки и настройки в файл или восстановите их. " +
+                                    "После импорта потребуется снова войти на сайты.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -344,12 +360,11 @@ fun HomeScreen(
 
                 item("update") {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "Обновления",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SettingsHeading(Icons.Filled.Refresh, "Обновления")
                             Text(
                                 "Установлена версия $versionName. Обновление скачивается с GitHub и ставится поверх.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -387,229 +402,38 @@ fun HomeScreen(
                         }
                     }
                 }
-
-                item("menu-settings") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                "Плавающее меню",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "Порядок действий, сторона экрана, закрепление и автоскрытие.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(onClick = { menuSettingsOpen = true }) { Text("Настроить меню") }
-                        }
-                    }
-                }
             } else {
                 item("search") { SearchEntry(search, { search = it }, onBrowse) }
-                if (recents.isNotEmpty() && search.isBlank()) {
-                    val first = recents.first()
-                    item("continue") {
-                        Card(
-                            colors =
-                                CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                ),
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        "ВЫ ОСТАНОВИЛИСЬ ЗДЕСЬ",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(start = 6.dp),
-                                    )
-                                }
-                                Text(
-                                    first.title.ifBlank { UrlTools.host(first.url) ?: first.url },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    (UrlTools.host(first.url) ?: first.url) + " · " + agoLabel(first.time),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                                )
-                                AccentButton(
-                                    onClick = { onContinue(first) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                    Text("Продолжить чтение", Modifier.padding(start = 6.dp))
-                                }
-                            }
+                if (search.isBlank()) {
+                    recents.firstOrNull()?.let { first ->
+                        item("continue") {
+                            ContinueReadingCard(first, agoLabel(first.time)) { onContinue(first) }
                         }
                     }
                     if (recents.size > 1) {
-                        item("recent-title") {
-                            Text(
-                                "Ранее открытые",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        items(recents.drop(1), key = { "recent-${it.url}" }) { recent ->
-                            Card(
-                                onClick = { onContinue(recent) },
-                                colors =
-                                    CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    ),
-                            ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            recent.title.ifBlank { UrlTools.host(recent.url) ?: recent.url },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            (UrlTools.host(recent.url) ?: recent.url) + " · " + agoLabel(recent.time),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Text(
-                                        "Открыть",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                }
-                            }
-                        }
+                        item("recent-title") { HomeSection("Недавние", "История", onHistory) }
+                    }
+                    items(recents.drop(1), key = { "recent-${it.url}" }) { recent ->
+                        RecentReadingRow(recent, agoLabel(recent.time)) { onContinue(recent) }
                     }
                 }
-
-                item("add") {
-                    AccentButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
-                        Text("Добавить сайт", Modifier.padding(start = 8.dp))
-                    }
-                }
-
                 item("sites-title") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HomeSection("Мои сайты", "Добавить", { addOpen = true }, Icons.Filled.Add)
+                    if (matchingSites.isEmpty()) {
                         Text(
-                            "Ваши сайты",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 4.dp),
+                            if (search.isBlank()) "Добавьте первый сайт, чтобы начать чтение." else "Сайты не найдены",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (matchingSites.isEmpty()) {
-                            Text(
-                                if (search.isBlank()) {
-                                    "Добавьте первый сайт, чтобы начать чтение."
-                                } else {
-                                    "Сайты не найдены"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
-
-                items(matchingSites, key = { it.id }) { site ->
-                    Card(
-                        onClick = { onOpenSite(site) },
-                        colors =
-                            CardDefaults.cardColors(
-                                containerColor =
-                                    if (site.id == activeId) {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
-                                    },
-                            ),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    site.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    UrlTools.host(site.url) ?: site.id,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val hidden = hiddenCounts[site.id] ?: 0
-                            if (hidden > 0) {
-                                Text(
-                                    "скрыто блоков: $hidden",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
+                items(matchingSites, key = { "site-${it.id}" }) { site ->
+                    HomeSiteRow(site, site.id == activeId, hiddenCounts[site.id] ?: 0) { onOpenSite(site) }
                 }
-
-                item("history") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "История чтения",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            FilledTonalButton(
-                                onClick = onHistory,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                            ) { Text("Открыть историю") }
-                            Text(
-                                "Найдите ранее открытую страницу по названию или адресу.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                if (recents.size <= 1 || search.isNotBlank()) {
+                    item("history") {
+                        TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("История чтения") }
                     }
-                }
-
-                item("hint") {
-                    Text(
-                        "Долгое нажатие на сайт в меню — правка названия, ссылки, лимита кэша и скрытых блоков.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
                 item("protection-summary") {
                     Card(
@@ -631,7 +455,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                "Заблокировано за запуск: ${AdBlock.blockedTotal} · Настройки защиты",
+                                "За этот запуск заблокировано ${AdBlock.blockedTotal} · Настроить",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

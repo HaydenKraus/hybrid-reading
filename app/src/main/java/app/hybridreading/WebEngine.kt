@@ -170,6 +170,8 @@ internal class WebEngineState(private val context: Context) {
         runCatching { view.evaluateJavascript(js, null) }
     }
 
+    var onReadingProgress: () -> Unit = {}
+
     var onTitle: (String) -> Unit = {}
 
     var currentUrl by mutableStateOf<String?>(null)
@@ -427,7 +429,10 @@ internal class WebEngineState(private val context: Context) {
         val reading = ReadingPosition(view)
         position = reading
         view.setOnScrollChangeListener { _, _, y, _, oldY ->
-            if (y != oldY) reading.scrolled()
+            if (y != oldY) {
+                reading.scrolled()
+                onReadingProgress()
+            }
         }
         applySettings(view)
         view.webViewClient = buildClient()
@@ -604,6 +609,13 @@ internal class WebEngineState(private val context: Context) {
                 if (view !== main) return
                 progress = newProgress
                 loading = newProgress < 100
+            }
+
+            override fun onReceivedIcon(
+                view: WebView,
+                icon: Bitmap?,
+            ) {
+                if (view === main) SiteIcons.save(view.context, view.url, icon)
             }
 
             override fun onReceivedTitle(

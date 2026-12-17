@@ -314,6 +314,7 @@ class MenuControllerTest {
             menu.expand(false)
         }
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(null, root.background)
         buttons(parent).filterKeys { it != "Меню" }.values.forEach { icon ->
             val target = icon.parent as View
             assertEquals(View.GONE, target.visibility)
@@ -324,6 +325,7 @@ class MenuControllerTest {
             assertEquals(1f, target.scaleX, 0.001f)
         }
         menu.expand(true)
+        assertTrue(root.background != null)
         val openingTarget = buttons(parent).getValue("Главная").parent as View
         assertFalse(openingTarget.isEnabled)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, openingTarget.importantForAccessibility)

@@ -24,6 +24,25 @@ class ReadingStateTest {
     }
 
     @Test
+    fun progressUsesScrollableRangeAndHandlesShortPages() {
+        assertNull(readingFraction(0, 100f, 200))
+        assertNull(readingFraction(0, 1000f, 0))
+        assertEquals(0.5f, readingFraction(400, 1000f, 200))
+        assertEquals(1f, readingFraction(830, 1000f, 200))
+        assertEquals(0f, readingFraction(-5, 1000f, 200))
+    }
+
+    @Test
+    fun progressIsIndependentOfRestoredOffsetAndExpiresWithPage() {
+        ReadingState.save(context, url, 40f, "site", 0.4f)
+        ReadingState.save(context, url, 42f, "site")
+        assertEquals(0.4f, ReadingState.progressFor(context, url))
+        assertEquals(42f, ReadingState.scrollFor(context, url), 0f)
+        repeat(12) { ReadingState.save(context, "$url/$it", 0f, "site") }
+        assertNull(ReadingState.progressFor(context, url))
+    }
+
+    @Test
     fun legacyStateSurvivesFirstSaveWithoutExpiry() {
         prefs.edit {
             putString("url", url)

@@ -21,6 +21,7 @@ import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 
 /** A docked draggable button opens two inward arcs without changing its saved anchor. */
 class MenuController(private val context: Context, private val parent: FrameLayout) {
@@ -39,6 +40,7 @@ class MenuController(private val context: Context, private val parent: FrameLayo
     private var metricsKey: MetricsKey? = null
     private var size = dp(48)
     private var peek = dp(16)
+    private val shade = android.graphics.Color.BLACK.toDrawable().apply { alpha = 0 }
     private val root = FrameLayout(context)
     private val handler = Handler(Looper.getMainLooper())
     private val hideTask = Runnable { if (!expanded) hide() }
@@ -363,6 +365,10 @@ class MenuController(private val context: Context, private val parent: FrameLayo
                 top = anchorY - (size + dp(28)) / 2,
                 height = size + dp(28),
             )
+        if ((!expanded && !closing) || cancelAnimation || !ValueAnimator.areAnimatorsEnabled()) {
+            shade.alpha = if (expanded) 102 else 0
+        }
+        root.background = if (expanded || closing) shade else null
         root.isClickable = expanded || closing
         root.requestLayout()
         if (cancelAnimation && wasClosing && !expanded) scheduleHide()
@@ -449,6 +455,8 @@ class MenuController(private val context: Context, private val parent: FrameLayo
         val total = travel + stagger * (items.size - 1)
 
         fun frame(elapsed: Float) {
+            val fraction = (elapsed / total).coerceIn(0f, 1f)
+            shade.alpha = (102 * if (opening) fraction else 1f - fraction).toInt()
             items.forEachIndexed { index, item ->
                 val order = if (opening) index else items.lastIndex - index
                 val progress = ((elapsed - order * stagger) / travel).coerceIn(0f, 1f)

@@ -145,6 +145,7 @@ internal const val USER_AGENT =
 fun WebScreen(
     site: Site,
     active: Boolean,
+    behindDrawer: Boolean = false,
     reloadToken: Int,
     startUrl: String?,
     onOpenSites: () -> Unit,
@@ -239,6 +240,15 @@ fun WebScreen(
         }
     }
 
+    val chapterBar =
+        remember(generation) {
+            View(context).apply {
+                pivotX = 0f
+                scaleX = 0f
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        }
+
     val (container, menu) =
         remember(generation) {
             val frame = ReadingGestureFrame(context)
@@ -284,6 +294,7 @@ fun WebScreen(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                     ),
                 )
+                addView(chapterBar, FrameLayout.LayoutParams(-1, context.dp(3), Gravity.BOTTOM))
                 addView(browserBar, FrameLayout.LayoutParams(-1, -2))
 
                 findBar.onOpenChanged = { opened ->
@@ -314,13 +325,25 @@ fun WebScreen(
         engine.onPicking = { picking ->
             pickerBar.visibility = if (picking) View.VISIBLE else View.GONE
         }
-        if (!active && webView.isVisible) engine.savePosition()
+        if (!active && !behindDrawer && webView.isVisible) engine.savePosition()
         engine.site = site
         engine.applyDisplay(site, webView)
         engine.onTitle = onPageTitle
         engine.onPageSeen = onPageSeen
         engine.media.activate(if (active) engine.popup ?: webView else null)
-        webView.visibility = if (active) View.VISIBLE else View.INVISIBLE
+        webView.visibility = if (active || behindDrawer) View.VISIBLE else View.INVISIBLE
+    }
+
+    DisposableEffect(webView) {
+        engine.onReadingProgress = { chapterBar.scaleX = webView.chapterProgress() ?: 0f }
+        webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> engine.onReadingProgress() }
+        onDispose { engine.onReadingProgress = {} }
+    }
+
+    LaunchedEffect(engine.documentRevision, engine.loading, active, appearance, generation) {
+        chapterBar.setBackgroundColor(legibleAccent(appearance.accents.first(), appearance.background))
+        chapterBar.isVisible = active && !engine.loading
+        if (chapterBar.isVisible) engine.onReadingProgress()
     }
 
     // Разбор правил идёт в фоне: как только он закончился или галочки изменились,

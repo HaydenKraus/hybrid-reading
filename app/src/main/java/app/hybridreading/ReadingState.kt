@@ -16,6 +16,7 @@ object ReadingState {
     private const val KEY_SITE = "site"
     private const val KEY_POSITIONS = "positions"
     private const val POSITION_PREFIX = "scroll:"
+    private const val PROGRESS_PREFIX = "progress:"
     private const val KEY_HOME = "was_home"
     private const val KEY_RECENT = "recent"
     private const val MAX_RECENT = 12
@@ -26,6 +27,8 @@ object ReadingState {
         url: String,
         scroll: Float,
         siteId: String,
+        progress: Float? = null,
+        clearProgress: Boolean = false,
     ) {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return
         if ('\n' in url || '\r' in url || !scroll.isFinite() || scroll < 0f) return
@@ -36,7 +39,7 @@ object ReadingState {
             if (previous != url || migrate) {
                 val order =
                     prefs.getString(KEY_POSITIONS, null).orEmpty().lines().filter { it.isNotEmpty() }.toMutableList()
-                if (migrate && previous != null) {
+                if (migrate) {
                     val legacy = prefs.getFloat(KEY_SCROLL, -1f)
                     if (legacy >= 0f) {
                         order.add(previous)
@@ -47,12 +50,21 @@ object ReadingState {
                 }
                 order.remove(url)
                 order.add(0, url)
-                while (order.size > MAX_RECENT) remove(POSITION_PREFIX + order.removeAt(order.lastIndex))
+                while (order.size > MAX_RECENT) {
+                    val expired = order.removeAt(order.lastIndex)
+                    remove(POSITION_PREFIX + expired)
+                    remove(PROGRESS_PREFIX + expired)
+                }
                 putString(KEY_POSITIONS, order.joinToString("\n"))
             }
             putString(KEY_URL, url)
             putString(KEY_SITE, siteId)
             putFloat(POSITION_PREFIX + url, scroll)
+            if (clearProgress) {
+                remove(PROGRESS_PREFIX + url)
+            } else if (progress != null && progress.isFinite()) {
+                putFloat(PROGRESS_PREFIX + url, progress.coerceIn(0f, 1f))
+            }
         }
     }
 
@@ -143,6 +155,14 @@ object ReadingState {
         }
         return prefs.getFloat(POSITION_PREFIX + url, -1f)
     }
+
+    fun progressFor(
+        context: Context,
+        url: String,
+    ): Float? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getFloat(PROGRESS_PREFIX + url, -1f)
+            .takeIf { it in 0f..1f }
 
     /** Запоминает, был ли пользователь на домашней странице, а не на сайте. */
     fun saveHome(

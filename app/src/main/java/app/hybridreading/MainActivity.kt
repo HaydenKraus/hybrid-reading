@@ -15,6 +15,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -137,7 +141,7 @@ class MainActivity : ComponentActivity() {
         // И то, где пользователь был: на главной странице или на сайте.
         ReadingState.saveHome(this, UiState.atHome)
         // История чтения для домашней страницы: адрес, заголовок и сайт.
-        WebHolder.webView?.url?.takeIf { it.startsWith("http") }?.let { url ->
+        WebHolder.webView?.url?.takeIf { !UiState.atHome && isWebUrl(it) }?.let { url ->
             val siteId =
                 WebHolder.engineRef?.site?.id
                     ?.takeIf { id -> SitesStore.sites.value.any { it.id == id } }.orEmpty()
@@ -227,6 +231,17 @@ private fun AppRoot(
         ReadingState.saveHome(context, home)
     }
 
+    fun showHome() {
+        if (!home) {
+            WebHolder.engineRef?.savePosition()
+            WebHolder.webView?.url?.takeIf(::isWebUrl)?.let { url ->
+                val savedId = sites.firstOrNull { it.id == currentSite?.id }?.id.orEmpty()
+                ReadingState.rememberPage(context, url, UiState.pageTitle, savedId)
+            }
+        }
+        home = true
+    }
+
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     BackHandler(enabled = true) {
@@ -236,7 +251,7 @@ private fun AppRoot(
             home -> if (currentSite == null) onExit() else home = false
             WebHolder.goBack() -> Unit
             browseSite != null -> {
-                home = true
+                showHome()
                 browseSite = null
             }
             else -> onExit()
@@ -273,17 +288,18 @@ private fun AppRoot(
             WebScreen(
                 site = current,
                 active = !drawer && !home && !historyScreen,
+                behindDrawer = drawer && !home && !historyScreen,
                 reloadToken = reloadToken,
                 startUrl = if (browseSite == null) startUrl else null,
                 showBrowserBar = browseSite != null,
                 onAddCurrentPage = { url, title -> addPage = url to title },
                 onOpenSites = { drawer = true },
-                onHome = { home = true },
+                onHome = { showHome() },
                 onSettings = {
                     settingsRequest = true
                     historyScreen = false
                     drawer = false
-                    home = true
+                    showHome()
                 },
                 onPageSeen = { url, title ->
                     History.add(context, url, title, current.id.takeIf { id -> sites.any { it.id == id } }.orEmpty())
@@ -359,86 +375,87 @@ private fun AppRoot(
             }
         }
 
-        if (drawer) {
-            // Меню — обычный Compose-слой поверх WebView, который на время меню скрыт (active=false).
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                SitesDrawerContent(
-                    sites = sites,
-                    activeId = site?.id,
-                    onSelect = {
+        AnimatedVisibility(
+            visible = drawer,
+            enter = fadeIn(tween(190)),
+            exit = fadeOut(tween(170)),
+        ) {
+            SitesDrawerContent(
+                sites = sites,
+                activeId = site?.id,
+                onSelect = {
+                    browseSite = null
+                    SitesStore.select(it.id)
+                    drawer = false
+                    home = false
+                },
+                onAdd = { url, title, limit, zoom, dark ->
+                    val error = SitesStore.add(url, title, limit, zoom, dark).exceptionOrNull()?.message
+                    // Добавили — сразу открываем сайт: меню закрываем, чтобы не искать его в списке.
+                    if (error == null) {
                         browseSite = null
-                        SitesStore.select(it.id)
                         drawer = false
                         home = false
-                    },
-                    onAdd = { url, title, limit, zoom, dark ->
-                        val error = SitesStore.add(url, title, limit, zoom, dark).exceptionOrNull()?.message
-                        // Добавили — сразу открываем сайт: меню закрываем, чтобы не искать его в списке.
-                        if (error == null) {
-                            browseSite = null
-                            drawer = false
-                            home = false
+                    }
+                    error
+                },
+                onUpdate = { target, url, title, limit, zoom, dark ->
+                    SitesStore.update(target.id, url, title, limit, zoom, dark).exceptionOrNull()?.message
+                },
+                onDelete = { target, wipeData ->
+                    SitesStore.remove(target.id)
+                    if (wipeData) {
+                        SiteCache.clearAll(context, target.url) { count ->
+                            val what = if (count >= 0) "Сайт удалён, данных удалено: $count" else "Сайт удалён"
+                            toast(what)
                         }
-                        error
-                    },
-                    onUpdate = { target, url, title, limit, zoom, dark ->
-                        SitesStore.update(target.id, url, title, limit, zoom, dark).exceptionOrNull()?.message
-                    },
-                    onDelete = { target, wipeData ->
-                        SitesStore.remove(target.id)
-                        if (wipeData) {
-                            SiteCache.clearAll(context, target.url) { count ->
-                                val what = if (count >= 0) "Сайт удалён, данных удалено: $count" else "Сайт удалён"
-                                toast(what)
-                            }
+                    } else {
+                        toast("Сайт удалён, данные оставлены")
+                    }
+                },
+                onMeasureSiteCache = { target, force, callback ->
+                    SiteCache.measure(context, target.url, target.id, force = force, onDone = callback)
+                },
+                onRecountResult = { target, bytes ->
+                    toast(
+                        if (bytes != null) {
+                            "Кэш «${target.title}»: ${formatBytes(bytes)}"
                         } else {
-                            toast("Сайт удалён, данные оставлены")
-                        }
-                    },
-                    onMeasureSiteCache = { target, force, callback ->
-                        SiteCache.measure(context, target.url, target.id, force = force, onDone = callback)
-                    },
-                    onRecountResult = { target, bytes ->
-                        toast(
-                            if (bytes != null) {
-                                "Кэш «${target.title}»: ${formatBytes(bytes)}"
-                            } else {
-                                "Не удалось измерить кэш"
-                            },
-                        )
-                    },
-                    onPreviewHiddenBlock = { _, selector -> WebHolder.previewHidden(selector) },
-                    onClearSiteCache = { target, full ->
-                        val done: (Int) -> Unit = { count ->
-                            val what = if (full) "Сайт очищен" else "Кэш глав очищен"
-                            toast(if (count >= 0) "$what, объектов: $count" else "$what")
-                            if (full) WebHolder.reload()
-                        }
-                        if (full) {
-                            SiteCache.clearAll(context, target.url, done)
-                        } else {
-                            SiteCache.clearChapters(context, target.url, done)
-                        }
-                    },
-                    onReload = {
-                        drawer = false
-                        reloadToken++
-                    },
-                    onRefreshSite = { target ->
-                        browseSite = null
-                        SitesStore.select(target.id)
-                        drawer = false
-                        home = false
-                        reloadToken++
-                    },
-                    onHome = {
-                        drawer = false
-                        home = true
-                    },
-                    onClose = { drawer = false },
-                    onBrowse = { openBrowse(it) },
-                )
-            }
+                            "Не удалось измерить кэш"
+                        },
+                    )
+                },
+                onPreviewHiddenBlock = { _, selector -> WebHolder.previewHidden(selector) },
+                onClearSiteCache = { target, full ->
+                    val done: (Int) -> Unit = { count ->
+                        val what = if (full) "Сайт очищен" else "Кэш глав очищен"
+                        toast(if (count >= 0) "$what, объектов: $count" else "$what")
+                        if (full) WebHolder.reload()
+                    }
+                    if (full) {
+                        SiteCache.clearAll(context, target.url, done)
+                    } else {
+                        SiteCache.clearChapters(context, target.url, done)
+                    }
+                },
+                onReload = {
+                    drawer = false
+                    reloadToken++
+                },
+                onRefreshSite = { target ->
+                    browseSite = null
+                    SitesStore.select(target.id)
+                    drawer = false
+                    home = false
+                    reloadToken++
+                },
+                onHome = {
+                    drawer = false
+                    showHome()
+                },
+                onClose = { drawer = false },
+                onBrowse = { openBrowse(it) },
+            )
         }
         addPage?.let { (url, title) ->
             SiteEditorDialog(

@@ -148,6 +148,23 @@ class AppearanceStoreTest {
     }
 
     @Test
+    fun amoledKeepsBlackSurfacesAndPreservesCustomPaletteAfterRestart() {
+        val custom = AppAppearance(0xFF253546.toInt(), listOf(0xFFB7DAF3.toInt()), AppearanceMode.CUSTOM)
+        AppearanceStore.save(context, custom.copy(mode = AppearanceMode.AMOLED))
+        AppearanceStore.init(context)
+        val saved = AppearanceStore.appearance.value
+        assertEquals(AppearanceMode.AMOLED, saved.mode)
+        assertEquals(custom, saved.copy(mode = AppearanceMode.CUSTOM))
+        for (systemDark in listOf(false, true)) {
+            val preset = saved.resolved(systemDark)
+            assertEquals(0xFF000000.toInt(), preset.background)
+            assertEquals(0xFF000000.toInt(), preset.surfaceColor)
+            assertEquals(0xFFFFFFFF.toInt(), preset.foregroundColor)
+            assertTrue(preset.accentContrast >= 4.5)
+        }
+    }
+
+    @Test
     fun unknownStoredOptionsKeepLegacyColorsAndSafeShape() {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
             .putInt("background", 0xFF202030.toInt()).putString("accents", "${0xFFCCAADD.toInt()}")

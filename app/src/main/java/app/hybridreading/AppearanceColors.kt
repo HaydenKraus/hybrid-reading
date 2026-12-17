@@ -25,7 +25,7 @@ internal val AppAppearance.foregroundColor: Int
     get() = readableTextColor(listOf(background))
 
 internal val AppAppearance.surfaceColor: Int
-    get() = ColorUtils.blendARGB(background, foregroundColor, 0.06f)
+    get() = if (mode == AppearanceMode.AMOLED) background else ColorUtils.blendARGB(background, foregroundColor, 0.06f)
 
 internal val AppAppearance.borderColor: Int
     get() = ColorUtils.blendARGB(background, foregroundColor, 0.24f)

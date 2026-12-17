@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class AppearanceMode { LIGHT, DARK, SYSTEM, CUSTOM }
+enum class AppearanceMode { LIGHT, DARK, SYSTEM, CUSTOM, AMOLED }
 
 enum class ButtonShape { ROUND, SQUARE }
 
@@ -23,6 +23,7 @@ fun AppAppearance.resolved(systemDark: Boolean): AppAppearance =
         AppearanceMode.CUSTOM -> this
         AppearanceMode.LIGHT -> copy(background = 0xFFF5F7FA.toInt(), accents = listOf(0xFF3B6C8E.toInt()))
         AppearanceMode.DARK -> copy(background = 0xFF151B23.toInt(), accents = listOf(0xFF88B9CF.toInt()))
+        AppearanceMode.AMOLED -> copy(background = 0xFF000000.toInt(), accents = listOf(0xFF88B9CF.toInt()))
         AppearanceMode.SYSTEM ->
             if (systemDark) {
                 copy(background = 0xFF151B23.toInt(), accents = listOf(0xFF88B9CF.toInt()))

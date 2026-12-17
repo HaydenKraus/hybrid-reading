@@ -2,21 +2,32 @@
 
 package app.hybridreading
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +43,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,18 +65,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/**
- * Полноэкранная страница «Сайты»: список, добавление, правка (долгое нажатие),
- * блокировка рекламы у каждого сайта отдельно, очистка кэша глав и переход на главную.
- */
 @Composable
-fun SitesDrawerContent(
+fun AnimatedVisibilityScope.SitesDrawerContent(
     sites: List<Site>,
     activeId: String?,
     onSelect: (Site) -> Unit,
@@ -99,77 +109,100 @@ fun SitesDrawerContent(
             sites.associate { it.id to HiddenBlocks.count(context, it.id) }
         }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("Сайты") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Filled.Close, contentDescription = "Закрыть")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onReload) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Обновить страницу")
-                    }
-                    IconButton(onClick = {
-                        editor = null
-                        editorOpen = true
-                    }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Добавить сайт")
-                    }
-                },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
+    val panel =
+        Modifier
+            .animateEnterExit(
+                enter = slideInHorizontally(tween(230)) { -it },
+                exit = slideOutHorizontally(tween(170)) { -it },
             )
-        },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-                Text(
-                    "Кэш глав чистится у каждого сайта отдельно — в правке сайта.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
-            }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item("search") { SearchEntry(search, { search = it }, onBrowse) }
-            item("home") {
-                HomeEntryCard(onClick = onHome)
-            }
-            if (matchingSites.isEmpty() && search.isNotBlank()) {
-                item("search-empty") { Text("Сайты не найдены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            items(matchingSites, key = { it.id }) { site ->
-                SiteCard(
-                    site = site,
-                    hiddenCount = hiddenCounts[site.id] ?: 0,
-                    active = site.id == activeId,
-                    onSelect = { onSelect(site) },
-                    onEdit = {
-                        editor = site
-                        editorOpen = true
-                    },
-                    onDelete = { pendingDelete = site },
-                )
-            }
-            item("hint") {
-                Text(
-                    "Долгое нажатие на сайт — правка названия, ссылки и скрытых блоков.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
+            .widthIn(max = 400.dp)
+            .fillMaxWidth(0.9f)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp))
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.38f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "Закрыть меню",
+                    onClick = onClose,
+                ),
+        )
+        Surface(modifier = panel, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    TopAppBar(
+                        title = { Text("Сайты", style = MaterialTheme.typography.titleLarge) },
+                        navigationIcon = {
+                            IconButton(onClick = onClose) {
+                                Icon(Icons.Filled.Close, contentDescription = "Закрыть")
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = onReload) {
+                                Icon(Icons.Filled.Refresh, contentDescription = "Обновить страницу")
+                            }
+                            IconButton(onClick = {
+                                editor = null
+                                editorOpen = true
+                            }) {
+                                Icon(Icons.Filled.Add, contentDescription = "Добавить сайт")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                    )
+                },
+            ) { innerPadding ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item("search") { SearchEntry(search, { search = it }, onBrowse) }
+                    item("home") {
+                        TextButton(onClick = onHome, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Filled.Home, contentDescription = null)
+                            Text("Главная страница", modifier = Modifier.weight(1f).padding(start = 16.dp))
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    }
+                    if (matchingSites.isEmpty()) {
+                        item("search-empty") {
+                            Text(
+                                if (search.isBlank()) "Нажмите +, чтобы добавить сайт" else "Сайты не найдены",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                    items(matchingSites, key = { it.id }) { site ->
+                        SiteCard(
+                            site = site,
+                            hiddenCount = hiddenCounts[site.id] ?: 0,
+                            active = site.id == activeId,
+                            onSelect = { onSelect(site) },
+                            onEdit = {
+                                editor = site
+                                editorOpen = true
+                            },
+                            onDelete = { pendingDelete = site },
+                        )
+                    }
+                    if (matchingSites.isNotEmpty()) {
+                        item("hint") {
+                            Text(
+                                "Удерживайте сайт, чтобы изменить его, очистить кэш или вернуть скрытые блоки.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -319,36 +352,6 @@ fun SitesDrawerContent(
 }
 
 @Composable
-private fun HomeEntryCard(onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Filled.Home,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Главная страница", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "начальный экран: добавление сайтов и список",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun SiteCard(
     site: Site,
     hiddenCount: Int,
@@ -362,24 +365,20 @@ private fun SiteCard(
             Modifier
                 .fillMaxWidth()
                 .combinedClickable(onClick = onSelect, onLongClick = onEdit),
+        shape = RoundedCornerShape(16.dp),
         colors =
             CardDefaults.cardColors(
                 containerColor =
-                    if (active) {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
+                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ),
     ) {
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            SiteIcon(site)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(
                     text = site.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -406,11 +405,16 @@ private fun SiteCard(
                     imageVector = Icons.Filled.Check,
                     contentDescription = "Активный сайт",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp).size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = "Удалить сайт")
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Удалить сайт",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
     }

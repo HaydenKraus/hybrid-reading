@@ -115,21 +115,26 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Тема", style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = 2,
+                    ) {
                         listOf(
                             AppearanceMode.SYSTEM to "Как в системе",
                             AppearanceMode.LIGHT to "Светлая",
                             AppearanceMode.DARK to "Тёмная",
+                            AppearanceMode.AMOLED to "AMOLED",
                             AppearanceMode.CUSTOM to "Персональная",
                         ).forEach { (value, label) ->
                             FilterChip(selected = mode == value, onClick = { mode = value }, label = { Text(label) })
                         }
                     }
                     Text(
-                        if (mode == AppearanceMode.SYSTEM) {
-                            "Светлая и тёмная темы переключаются вместе с Android."
-                        } else {
-                            "Изменения видны в предпросмотре. Сохраните их кнопкой «Применить»."
+                        when (mode) {
+                            AppearanceMode.SYSTEM -> "Светлая и тёмная темы переключаются вместе с Android."
+                            AppearanceMode.AMOLED -> "Чёрный фон интерфейса. Цвета сайтов не меняются."
+                            else -> "Изменения видны в предпросмотре. Сохраните их кнопкой «Применить»."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,7 +159,7 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
                             listOf(
                                 Triple("Мягкая ночь", 0xFF151B23.toInt(), 0xFF88B9CF.toInt()),
                                 Triple("Тёплая бумага", 0xFFF6F1E8.toInt(), 0xFF9A7457.toInt()),
-                                Triple("AMOLED", 0xFF000000.toInt(), 0xFF88B9CF.toInt()),
+                                Triple("Чёрный", 0xFF000000.toInt(), 0xFF88B9CF.toInt()),
                             ).forEach { (label, presetBackground, presetAccent) ->
                                 TextButton(onClick = {
                                     backgroundHex = colorHex(presetBackground)

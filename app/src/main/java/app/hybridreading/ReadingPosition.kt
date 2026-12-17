@@ -72,6 +72,20 @@ internal class ReadingPosition(private val view: WebView) {
         if (view.url != url || !view.isShown) return
         // Не записываем ноль, пока картинки и текст ещё не создали достаточную высоту.
         val scroll = if (target > 0f) target else view.scrollY / view.scale
-        ReadingState.save(view.context, url, scroll, siteId)
+        val progress = if (target > 0f) null else view.chapterProgress()
+        val shortPage = target <= 0f && view.contentHeight > 0 && view.height > 0 && progress == null
+        ReadingState.save(view.context, url, scroll, siteId, progress, clearProgress = shortPage)
     }
+}
+
+internal fun WebView.chapterProgress(): Float? = readingFraction(scrollY, contentHeight * scale, height)
+
+internal fun readingFraction(
+    offset: Int,
+    contentPixels: Float,
+    viewport: Int,
+): Float? {
+    val range = contentPixels - viewport
+    if (viewport <= 0 || !range.isFinite() || range <= 1f) return null
+    return (offset / range).coerceIn(0f, 1f)
 }
