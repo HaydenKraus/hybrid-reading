@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,15 +54,31 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.ContextCompat
+import java.lang.ref.WeakReference
 
 /** Один WebView на всё приложение: из Activity к нему обращаются back-обработчик и intent'ы. */
 object WebHolder {
-    var webView: WebView? = null
-
-    /** Движок последнего WebView: нужен для действий вне композиции (показ скрытого блока). */
-    internal var engineRef: WebEngineState? = null
+    private var viewRef: WeakReference<WebView>? = null
+    private var ownerRef: WeakReference<WebEngineState>? = null
+    val webView: WebView? get() = viewRef?.get()
+    internal val engineRef: WebEngineState? get() = ownerRef?.get()
 
     private var pausedForScreen = false
+
+    internal fun attach(
+        view: WebView,
+        engine: WebEngineState,
+    ) {
+        viewRef = WeakReference(view)
+        ownerRef = WeakReference(engine)
+    }
+
+    internal fun detach(engine: WebEngineState) {
+        if (engineRef !== engine) return
+        viewRef = null
+        ownerRef = null
+        pausedForScreen = false
+    }
 
     /** Показать скрытый блок на несколько секунд из правки сайта. */
     fun previewHidden(selector: String) {
@@ -96,7 +113,8 @@ object WebHolder {
         }
     }
 
-    fun onScreenOn() {
+    fun onScreenOn(started: Boolean) {
+        if (!started) return
         val view = webView ?: return
         if (!pausedForScreen) return
         pausedForScreen = false
@@ -112,6 +130,7 @@ object WebHolder {
     }
 
     fun resumeTimers() {
+        pausedForScreen = false
         runCatching { webView?.resumeTimers() }
     }
 }
@@ -156,13 +175,11 @@ fun WebScreen(
     val generation = engine.generation
 
     // WebView создаётся один раз: пересоздание рвёт историю, куки в памяти и OAuth-цепочки.
-    val webView =
-        remember(generation) {
-            engine.createMain().also {
-                WebHolder.webView = it
-                WebHolder.engineRef = engine
-            }
-        }
+    val webView = remember(generation) { engine.createMain() }
+    DisposableEffect(webView) {
+        WebHolder.attach(webView, engine)
+        onDispose { WebHolder.detach(engine) }
+    }
 
     var findOpen by remember(generation) { mutableStateOf(false) }
     var protectionHost by remember { mutableStateOf<String?>(null) }
@@ -389,7 +406,7 @@ fun WebScreen(
     }
 
     // Токен перезагрузки: ++ в Activity -> reload текущей страницы.
-    var seenToken by remember { mutableStateOf(reloadToken) }
+    var seenToken by remember { mutableIntStateOf(reloadToken) }
     LaunchedEffect(reloadToken) {
         if (reloadToken != seenToken) {
             seenToken = reloadToken
@@ -423,10 +440,6 @@ fun WebScreen(
 
     DisposableEffect(engine) {
         onDispose {
-            if (WebHolder.engineRef === engine) {
-                WebHolder.webView = null
-                WebHolder.engineRef = null
-            }
             engine.dispose()
         }
     }

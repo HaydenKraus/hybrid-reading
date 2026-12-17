@@ -31,6 +31,7 @@ import androidx.activity.result.ActivityResult
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -122,8 +123,8 @@ internal class WebEngineState(private val context: Context) {
         if (inject) target.evaluateJavascript(script, null)
         if (!changed) return
         adBlockSignatures[target] = signature
-        adBlockHandlers.remove(target)?.remove()
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        adBlockHandlers.remove(target)?.remove()
         runCatching {
             WebViewCompat.addDocumentStartJavaScript(target, script, setOf("*"))
         }.getOrNull()?.let { adBlockHandlers[target] = it }
@@ -132,7 +133,9 @@ internal class WebEngineState(private val context: Context) {
     private fun clearAdBlock(view: WebView) {
         pageHosts.remove(view)
         adBlockSignatures.remove(view)
-        adBlockHandlers.remove(view)?.remove()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            adBlockHandlers.remove(view)?.remove()
+        }
     }
 
     /** Показать скрытый блок на 5 секунд: правило display:none перекрывается на время. */
@@ -153,7 +156,7 @@ internal class WebEngineState(private val context: Context) {
     var currentUrl by mutableStateOf<String?>(null)
         private set
 
-    var documentRevision by mutableStateOf(0)
+    var documentRevision by mutableIntStateOf(0)
         private set
 
     /** Заголовок текущей страницы: нужен истории, когда onReceivedTitle приходит с опозданием. */
@@ -171,7 +174,7 @@ internal class WebEngineState(private val context: Context) {
     var loading by mutableStateOf(false)
         private set
 
-    var progress by mutableStateOf(0)
+    var progress by mutableIntStateOf(0)
         private set
 
     var error by mutableStateOf<String?>(null)
@@ -193,7 +196,7 @@ internal class WebEngineState(private val context: Context) {
         private set
 
     /** Номер поколения основного WebView: ++ после краша рендерера, композиция создаёт новый. */
-    var generation by mutableStateOf(0)
+    var generation by mutableIntStateOf(0)
         private set
 
     /** Попапы, которые уже уходили на чужой хост: только их возвращение переносим в основное окно. */
@@ -436,7 +439,7 @@ internal class WebEngineState(private val context: Context) {
                 val uri = request.url ?: return false
                 val scheme = uri.scheme?.lowercase().orEmpty()
                 if (scheme != "http" && scheme != "https") {
-                    if (scheme in EXTERNAL_SCHEMES) openExternal(uri)
+                    if (canOpenExternal(scheme, request.isForMainFrame, request.hasGesture())) openExternal(uri)
                     return true
                 }
                 // http/https всегда внутри: никаких белых списков, иначе OAuth выкидывает из приложения.
@@ -800,7 +803,13 @@ internal class JsDialogRequest(
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
 /** Схемы, которые отдаём другим приложениям. Остальные (file:, javascript:, content:) игнорируем. */
-internal val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "tg", "intent", "market", "whatsapp", "viber")
+internal fun canOpenExternal(
+    scheme: String,
+    isMainFrame: Boolean,
+    hasGesture: Boolean,
+): Boolean = isMainFrame && hasGesture && scheme in EXTERNAL_SCHEMES
+
+private val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "tg", "intent", "market", "whatsapp", "viber")
 
 /** Отдаём странице только камеру и микрофон: остальное (MIDI, protected media) не разрешаем. */
 internal fun grantSupported(request: PermissionRequest) {

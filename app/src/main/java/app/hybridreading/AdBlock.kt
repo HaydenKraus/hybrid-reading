@@ -45,7 +45,7 @@ internal object AdBlock {
         private set
 
     /** Сколько запросов заблокировано за запуск: для строки на главной. */
-    var blockedTotal by mutableStateOf(0)
+    var blockedTotal by mutableIntStateOf(0)
         private set
 
     var stats by mutableStateOf<AdBlockEngine.Stats?>(null)

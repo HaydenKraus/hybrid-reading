@@ -2,10 +2,20 @@ package app.hybridreading
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URLDecoder
 
 class SearchAddressTest {
+    @Test
+    fun searchOperatorsPreserveTheEntireQuery() {
+        for (query in listOf("site:example.com book", "FILETYPE:pdf")) {
+            val address = SearchAddress.resolve(query)!!
+            assertTrue(address.startsWith("https://www.google.com/search?q="))
+            assertEquals(query, URLDecoder.decode(address.substringAfter("?q="), "UTF-8"))
+        }
+    }
+
     @Test
     fun domainsAndHttpUrlsOpenDirectlyWithParametersAndFragments() {
         assertEquals("https://example.com/", SearchAddress.resolve(" example.com "))

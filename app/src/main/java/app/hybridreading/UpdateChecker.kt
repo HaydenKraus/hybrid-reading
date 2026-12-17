@@ -2,6 +2,7 @@ package app.hybridreading
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.FileProvider
 import org.json.JSONObject
@@ -17,9 +18,14 @@ import java.net.URL
  */
 object UpdateChecker {
     private const val API = "https://api.github.com/repos/HaydenKraus/hybrid-reading/releases/latest"
-    private const val APK_NAME = "hybrid-reading-update.apk"
 
-    data class Release(val version: String, val tag: String, val apkUrl: String, val notes: String)
+    data class Release(
+        val version: String,
+        val tag: String,
+        val apkUrl: String,
+        val notes: String,
+        val size: Long,
+    )
 
     sealed interface Check {
         data class Newer(val release: Release) : Check
@@ -50,17 +56,19 @@ object UpdateChecker {
             val version = tag.removePrefix("v").trim()
             val assets = json.optJSONArray("assets")
             var apkUrl = ""
+            var size = 0L
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.optJSONObject(i) ?: continue
                     if (asset.optString("name").endsWith(".apk")) {
+                        size = asset.optLong("size")
                         apkUrl = asset.optString("browser_download_url")
                         break
                     }
                 }
             }
             if (apkUrl.isBlank()) return Check.Failed("В релизе нет APK")
-            val release = Release(version, tag, apkUrl, json.optString("body").take(600))
+            val release = Release(version, tag, apkUrl, json.optString("body").take(600), size)
             if (isNewer(
                     version,
                     BuildConfig.VERSION_NAME,
@@ -101,8 +109,7 @@ object UpdateChecker {
         release: Release,
         onProgress: (Int) -> Unit,
     ): File {
-        val target = File(context.cacheDir, APK_NAME)
-        if (target.exists()) target.delete()
+        check(release.size > 0) { "Неизвестный размер APK" }
         val connection =
             (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
@@ -110,11 +117,15 @@ object UpdateChecker {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "HybridReading/${BuildConfig.VERSION_NAME}")
             }
+        val target = File.createTempFile("update-", ".apk", context.cacheDir)
         try {
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("Не удалось скачать APK (код ${connection.responseCode})")
             }
-            val total = connection.contentLength.toLong()
+            val total = release.size
+            val length = connection.contentLengthLong
+            check(length < 0 || length == total) { "Размер APK отличается от указанного в релизе" }
+            var progress = -1
             var read = 0L
             connection.inputStream.use { input ->
                 target.outputStream().use { output ->
@@ -122,17 +133,44 @@ object UpdateChecker {
                     while (true) {
                         val count = input.read(buffer)
                         if (count <= 0) break
+                        check(read + count <= total) { "Превышен размер APK" }
                         output.write(buffer, 0, count)
                         read += count
-                        if (total > 0) onProgress(((read * 100) / total).toInt())
+                        val percent = (read * 100 / total).toInt()
+                        if (percent != progress) {
+                            progress = percent
+                            onProgress(percent)
+                        }
                     }
                 }
             }
+            check(target.length() == release.size) { "Файл обновления скачался не полностью" }
+            verifyUpdate(context, target, release.version)
+            return target
+        } catch (e: Exception) {
+            target.delete()
+            throw e
         } finally {
             connection.disconnect()
         }
-        if (target.length() < 100_000) throw IllegalStateException("Файл обновления скачался не полностью")
-        return target
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyUpdate(
+        context: Context,
+        file: File,
+        version: String,
+    ) {
+        val pm = context.packageManager
+        val flags = PackageManager.GET_SIGNATURES
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val apk = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: error("Некорректный APK")
+        check(apk.packageName == installed.packageName) { "APK другого приложения" }
+        check(apk.versionName == version && apk.versionCode > installed.versionCode) { "Неверная версия APK" }
+        val trusted = installed.signatures.orEmpty().toSet()
+        check(trusted.isNotEmpty() && apk.signatures.orEmpty().toSet() == trusted) {
+            "Подпись APK не совпадает с установленной версией"
+        }
     }
 
     /** Открывает системный установщик для скачанного APK. */

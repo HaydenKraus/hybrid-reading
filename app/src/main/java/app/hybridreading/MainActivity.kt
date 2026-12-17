@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +32,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 
 class MainActivity : ComponentActivity() {
     /** Ссылка из внешнего intent: WebView создаётся позже, поэтому адрес запоминаем. */
@@ -49,7 +51,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> WebHolder.onScreenOff()
-                    Intent.ACTION_SCREEN_ON -> WebHolder.onScreenOn()
+                    Intent.ACTION_SCREEN_ON -> {
+                        val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        WebHolder.onScreenOn(started)
+                    }
                 }
             }
         }
@@ -162,7 +167,7 @@ object UiState {
     var atHome: Boolean = false
 
     /** Счётчик возвратов в приложение: по нему домашняя страница перечитывает историю чтения. */
-    var resumeTick by androidx.compose.runtime.mutableStateOf(0)
+    var resumeTick by mutableIntStateOf(0)
 
     /** Заголовок открытой страницы — для списка «Продолжить чтение». */
     @Volatile
@@ -190,7 +195,7 @@ private fun AppRoot(
     var historyScreen by remember { mutableStateOf(false) }
     var settingsRequest by remember { mutableStateOf(false) }
     var home by remember { mutableStateOf(startAtHome || site == null) }
-    var reloadToken by remember { mutableStateOf(0) }
+    var reloadToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(showUpdates) {
         if (showUpdates) {
@@ -223,7 +228,7 @@ private fun AppRoot(
     }
 
     var loadRequest by remember { mutableStateOf<String?>(null) }
-    var browseSequence by remember { mutableStateOf(0) }
+    var browseSequence by remember { mutableIntStateOf(0) }
 
     fun openBrowse(url: String) {
         browseSequence++

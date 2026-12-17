@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 class UpdateMonitorTest {
     private lateinit var context: Context
     private lateinit var manager: NotificationManager
-    private val release = UpdateChecker.Release("99.0.0", "v99.0.0", "https://example.org/update.apk", "Changes")
+    private val release = UpdateChecker.Release("99.0.0", "v99.0.0", "https://example.org/update.apk", "Changes", 123L)
 
     @Before
     fun setUp() {

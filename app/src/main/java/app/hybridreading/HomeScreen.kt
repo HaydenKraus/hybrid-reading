@@ -171,12 +171,16 @@ fun HomeScreen(
             ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(ProfileBackup.buildJson(context).toByteArray())
-                } ?: error("Не удалось открыть файл")
-            }.onSuccess { message = "Профиль сохранён" }
-                .onFailure { message = "Экспорт не удался: ${it.message}" }
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = ProfileBackup.exportBytes(context)
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                            ?: error("Не удалось открыть файл")
+                    }
+                }.onSuccess { message = "Профиль сохранён" }
+                    .onFailure { message = "Экспорт не удался: ${it.message}" }
+            }
         }
 
     val importLauncher =
@@ -184,15 +188,17 @@ fun HomeScreen(
             ActivityResultContracts.OpenDocument(),
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            runCatching {
-                val text =
-                    context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader()
-                        ?.use { it.readText() }
-                        ?: error("Не удалось прочитать файл")
-                ProfileBackup.restore(context, text)
-            }.onSuccess { message = "Импорт: $it. Входы на сайтах нужно выполнить заново." }
-                .onFailure { message = "Импорт не удался: ${it.message}" }
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val text =
+                            context.contentResolver.openInputStream(uri)?.use(ProfileBackup::readProfile)
+                                ?: error("Не удалось прочитать файл")
+                        ProfileBackup.restore(context, text)
+                    }
+                }.onSuccess { message = "Импорт: $it. Входы на сайтах нужно выполнить заново." }
+                    .onFailure { message = "Импорт не удался: ${it.message}" }
+            }
         }
 
     Scaffold(

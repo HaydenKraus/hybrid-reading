@@ -61,6 +61,17 @@ object HiddenBlocks {
         }
     }
 
+    internal fun replaceForSites(
+        context: Context,
+        rules: Map<String, List<String>>,
+    ) {
+        val editor = prefs(context).edit()
+        for ((id, selectors) in rules) {
+            if (selectors.isEmpty()) editor.remove(id) else editor.putString(id, selectors.joinToString("\n"))
+        }
+        editor.apply()
+    }
+
     fun clear(
         context: Context,
         siteId: String,

@@ -18,6 +18,15 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class WebEngineStateTest {
     @Test
+    fun externalNavigationRequiresAllowedSchemeAndMainFrameGesture() {
+        assertTrue(canOpenExternal("tel", true, true))
+        assertFalse(canOpenExternal("tel", true, false))
+        assertFalse(canOpenExternal("tg", false, true))
+        assertFalse(canOpenExternal("market", false, false))
+        assertFalse(canOpenExternal("file", true, true))
+    }
+
+    @Test
     fun cosmeticScriptIsRestrictedToItsDocumentHost() {
         val script = cosmeticJs(".ad{display:none!important}", "news.example")
         assertTrue(script.contains("location.hostname.toLowerCase()!==" + jsQuote("news.example")))

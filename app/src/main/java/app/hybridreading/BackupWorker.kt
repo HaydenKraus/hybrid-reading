@@ -28,7 +28,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
     override fun doWork(): Result {
         val context = applicationContext
         return runCatching {
-            val json = ProfileBackup.buildJson(context)
+            val json = ProfileBackup.exportBytes(context)
             val name = "hybrid-reading-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".json"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 saveToDownloads(context, name, json)
@@ -43,7 +43,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
     private fun saveToDownloads(
         context: Context,
         name: String,
-        json: String,
+        json: ByteArray,
     ) {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -60,16 +60,16 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HybridReading")
             }
         val uri = resolver.insert(collection, values) ?: error("не удалось создать файл")
-        resolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } ?: error("нет доступа к файлу")
+        resolver.openOutputStream(uri)?.use { it.write(json) } ?: error("нет доступа к файлу")
     }
 
     private fun saveToAppFolder(
         context: Context,
         name: String,
-        json: String,
+        json: ByteArray,
     ) {
         val dir = File(context.getExternalFilesDir(null), "backup").apply { mkdirs() }
-        File(dir, name).writeText(json)
+        File(dir, name).writeBytes(json)
         // Оставляем только пять последних копий.
         dir.listFiles()?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
     }

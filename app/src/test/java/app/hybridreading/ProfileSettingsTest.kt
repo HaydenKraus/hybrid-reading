@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +27,35 @@ class ProfileSettingsTest {
         MenuPreferences.save(context, MenuOptions())
         context.getSharedPreferences("appearance", Application.MODE_PRIVATE).edit().clear().commit()
         AppearanceStore.init(context)
+    }
+
+    @Test
+    fun emptyRulesClearExistingSelectors() {
+        val id = SitesStore.sites.value.single().id
+        HiddenBlocks.clear(context, id)
+        val profile = ProfileBackup.buildJson(context)
+        HiddenBlocks.add(context, id, ".old")
+        ProfileBackup.restore(context, profile)
+        assertEquals(0, HiddenBlocks.count(context, id))
+    }
+
+    @Test
+    fun duplicateSitesKeepFirstRulesAndCountOnlyUniqueSelectors() {
+        val json =
+            """{"sites":[
+                {"url":"https://example.com/a","hidden":[".first",".first"]},
+                {"url":"https://example.com/b","hidden":[".second"]}
+            ]}"""
+        assertEquals("Сайтов: 1, скрытых блоков: 1", ProfileBackup.restore(context, json))
+        assertEquals(listOf(".first"), HiddenBlocks.get(context, SitesStore.sites.value.single().id))
+    }
+
+    @Test
+    fun profileReadIsBounded() {
+        assertEquals("текст", ProfileBackup.readProfile("текст".byteInputStream()))
+        assertThrows(IllegalArgumentException::class.java) {
+            ProfileBackup.readProfile(ByteArray(4 * 1024 * 1024 + 1).inputStream())
+        }
     }
 
     @Test

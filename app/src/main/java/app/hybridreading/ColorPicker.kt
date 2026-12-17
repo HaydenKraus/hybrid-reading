@@ -112,7 +112,7 @@ internal fun ColorPickerDialog(
     var saturation by rememberSaveable { mutableFloatStateOf(initialHsv[1]) }
     var brightness by rememberSaveable { mutableFloatStateOf(initialHsv[2]) }
     var selected by rememberSaveable { mutableIntStateOf(initial) }
-    var channels by rememberSaveable { mutableStateOf(pickerChannels(initial)) }
+    var channels by rememberSaveable { mutableStateOf<List<String>>(pickerChannels(initial)) }
     var hex by rememberSaveable { mutableStateOf(pickerHex(initial)) }
     val valid = pickerRgb(channels[0], channels[1], channels[2]) != null && parseAppearanceColor(hex) != null
 

@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,7 +93,7 @@ fun SitesDrawerContent(
     var pendingCache by remember { mutableStateOf<Pair<Site, Boolean>?>(null) }
     val context = LocalContext.current
     // Пересчитывать счётчик скрытых блоков после «Вернуть».
-    var hiddenVersion by remember { mutableStateOf(0) }
+    var hiddenVersion by remember { mutableIntStateOf(0) }
     val hiddenCounts =
         remember(sites, hiddenVersion) {
             sites.associate { it.id to HiddenBlocks.count(context, it.id) }
@@ -442,8 +443,8 @@ internal fun SiteEditorDialog(
     var url by rememberSaveable { mutableStateOf(initial?.url ?: initialUrl) }
     var title by rememberSaveable { mutableStateOf(initial?.title ?: initialTitle) }
     var error by remember { mutableStateOf<String?>(null) }
-    var limitMb by rememberSaveable { mutableStateOf(initial?.cacheLimitMb ?: 0) }
-    var zoom by rememberSaveable { mutableStateOf(initial?.textZoom ?: 100) }
+    var limitMb by rememberSaveable { mutableIntStateOf(initial?.cacheLimitMb ?: 0) }
+    var zoom by rememberSaveable { mutableIntStateOf(initial?.textZoom ?: 100) }
     var dark by rememberSaveable { mutableStateOf(initial?.darkMode ?: false) }
     var hiddenOpen by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf<Long?>(null) }

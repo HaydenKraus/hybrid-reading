@@ -74,7 +74,9 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
     var backgroundHex by rememberSaveable { mutableStateOf(colorHex(initial.background)) }
     var accentCount by rememberSaveable { mutableIntStateOf(initial.accents.size) }
     var accentHexes by rememberSaveable {
-        mutableStateOf(ArrayList((0..2).map { colorHex(initial.accents.getOrElse(it) { accentPalette[it].toInt() }) }))
+        mutableStateOf<List<String>>(
+            (0..2).map { colorHex(initial.accents.getOrElse(it) { accentPalette[it].toInt() }) },
+        )
     }
     val background = remember(backgroundHex) { parseAppearanceColor(backgroundHex) }
     val accents = remember(accentHexes, accentCount) { accentHexes.take(accentCount).map { parseAppearanceColor(it) } }
