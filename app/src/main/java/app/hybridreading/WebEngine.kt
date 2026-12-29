@@ -227,8 +227,56 @@ internal class WebEngineState(private val context: Context) {
 
     private var position: ReadingPosition? = null
 
+    /** Позиция чтения во всплывающем окне сайта (глава, открытая в новой вкладке). */
+    private var popupPosition: ReadingPosition? = null
+
+    /**
+     * Идёт загрузка нового документа (onPageStarted…onPageFinished). Обновления истории
+     * внутри SPA не открывают документ заново, хотя WebView тоже шлёт для них прогресс и doUpdateVisitedHistory.
+     */
+    private var documentLoading: Boolean = false
+    private var popupDocumentLoading: Boolean = false
+
+    /** Окно на том же сайте — это чтение, а не OAuth/оплата на чужом домене. */
+    private fun isReadingPopup(url: String?): Boolean {
+        if (url == null || !isWebUrl(url)) return false
+        return sameHost(url, site?.url) || sameHost(url, main?.url)
+    }
+
+    private fun popupIsReading(): Boolean = isReadingPopup(popup?.url)
+
+    /** Сохраняем тот WebView, который читатель видит сейчас: попап важнее скрытой под ним страницы. */
     fun savePosition() {
-        position?.save()
+        if (popupIsReading()) {
+            popupPosition?.save()
+        } else {
+            position?.save()
+        }
+    }
+
+    /** Адрес и заголовок видимой страницы — для «Продолжить чтение» и истории. */
+    fun activePage(): Pair<String, String>? {
+        val popupView = popup
+        if (popupView != null && isReadingPopup(popupView.url)) {
+            val url = popupView.url?.takeIf(::isWebUrl) ?: return null
+            return url to (popupTitle ?: titleText)
+        }
+        val view = main ?: return null
+        val url = view.url?.takeIf(::isWebUrl) ?: return null
+        return url to titleText
+    }
+
+    /** Назад в попапе закрывает его, а не листает скрытую под ним страницу. */
+    fun goBack(): Boolean {
+        val popupView = popup
+        if (popupView != null) {
+            if (popupView.canGoBack()) popupView.goBack() else closePopup()
+            return true
+        }
+        val view = main ?: return false
+        if (!view.canGoBack()) return false
+        view.goBack()
+        return true
     }
 
     private var main: WebView? = null
@@ -279,6 +327,7 @@ internal class WebEngineState(private val context: Context) {
         }
         if (view === main) {
             main = null
+            documentLoading = false
             error = "Встроенный браузер перезапустился: страница упала (не хватило памяти)."
             generation++
         }
@@ -293,6 +342,10 @@ internal class WebEngineState(private val context: Context) {
         if (view === main) {
             position?.clear()
             resetPicker()
+        }
+        if (view === popup) {
+            popupPosition?.clear()
+            popupDocumentLoading = true
         }
     }
 
@@ -426,7 +479,7 @@ internal class WebEngineState(private val context: Context) {
                     return super.dispatchTouchEvent(event)
                 }
             }
-        val reading = ReadingPosition(view)
+        val reading = ReadingPosition(view) { !popupIsReading() }
         position = reading
         view.setOnScrollChangeListener { _, _, y, _, oldY ->
             if (y != oldY) {
@@ -523,6 +576,7 @@ internal class WebEngineState(private val context: Context) {
                     onPopupPage(view, url)
                     return
                 }
+                documentLoading = true
                 currentUrl = url
                 AdBlockSiteStore.leaveSite(UrlTools.host(url.orEmpty()))
                 error = null
@@ -538,8 +592,13 @@ internal class WebEngineState(private val context: Context) {
                 applyAdBlock(view, url, newDocument = true)
                 if (view !== main) {
                     onPopupPage(view, url)
+                    if (view === popup) {
+                        popupDocumentLoading = false
+                        if (url != null && isReadingPopup(url)) site?.let { popupPosition?.ready(url, it.id) }
+                    }
                     return
                 }
+                documentLoading = false
                 currentUrl = url
                 documentRevision++
                 loading = false
@@ -561,7 +620,12 @@ internal class WebEngineState(private val context: Context) {
             ) {
                 if (view === main) {
                     currentUrl = url
-                    if (!loading && url != null && error == null) site?.let { position?.ready(url, it.id) }
+                    // SPA меняет адрес через history.pushState/replaceState без onPageStarted и onPageFinished.
+                    if (!documentLoading && url != null && error == null) site?.let { position?.ready(url, it.id) }
+                } else if (view === popup) {
+                    if (!popupDocumentLoading && url != null && isReadingPopup(url)) {
+                        site?.let { popupPosition?.ready(url, it.id) }
+                    }
                 }
             }
 
@@ -581,6 +645,7 @@ internal class WebEngineState(private val context: Context) {
             ) {
                 if (!request.isForMainFrame || view !== main) return
                 view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                documentLoading = false
                 loading = false
                 error = "Сайт не ответил (код ${failure.errorCode}). ${failure.description}"
             }
@@ -594,6 +659,7 @@ internal class WebEngineState(private val context: Context) {
                 handler.cancel()
                 if (view === main) {
                     view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    documentLoading = false
                     loading = false
                     error = "Сертификат сайта недействителен, соединение прервано."
                 }
@@ -625,6 +691,7 @@ internal class WebEngineState(private val context: Context) {
                 if (title.isNullOrBlank()) return
                 if (view === popup) {
                     popupTitle = title
+                    if (isReadingPopup(view.url)) view.url?.let { url -> onPageSeen(url, title) }
                 } else if (view === main) {
                     titleText = title
                     onTitle(title)
@@ -640,7 +707,13 @@ internal class WebEngineState(private val context: Context) {
             ): Boolean {
                 // Без жеста пользователя окна открывает только реклама — такие запросы игнорируем.
                 if (!isUserGesture) return false
-                val popupView = WebView(context)
+                val popupView =
+                    object : WebView(context) {
+                        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                            if (event.actionMasked == MotionEvent.ACTION_MOVE) popupPosition?.userScroll()
+                            return super.dispatchTouchEvent(event)
+                        }
+                    }
                 applySettings(popupView)
                 popupView.webViewClient = buildClient()
                 popupView.webChromeClient = buildChrome(popupView)
@@ -649,6 +722,22 @@ internal class WebEngineState(private val context: Context) {
                 val previous = popup
                 media.activate(null)
                 previous?.let { invalidatePage(it) }
+                popupPosition?.clear()
+                popupPosition = ReadingPosition(popupView) { popup === popupView && isReadingPopup(popupView.url) }
+                popupView.setOnScrollChangeListener { _, _, y, _, oldY ->
+                    if (y != oldY) popupPosition?.scrolled()
+                }
+                popupView.addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                            // Страница могла загрузиться до показа диалога — тогда save() пропустил скрытый WebView.
+                            v.post { if (v === popup) savePosition() }
+                        }
+
+                        override fun onViewDetachedFromWindow(v: View) = Unit
+                    },
+                )
+                popupDocumentLoading = false
                 popup = popupView
                 popupTitle = null
                 if (previous != null && previous !== popupView) destroyLater(previous)
@@ -777,10 +866,14 @@ internal class WebEngineState(private val context: Context) {
         val view = popup ?: return
         media.activate(null)
         invalidatePage(view)
+        popupPosition = null
         popup = null
         popupTitle = null
+        popupDocumentLoading = false
         popupLeftSite.remove(view)
         destroyLater(view)
+        // Закрыли главу в новом окне — снова запоминаем страницу под ним.
+        position?.save()
     }
 
     /**

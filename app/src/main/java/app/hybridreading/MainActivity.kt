@@ -141,12 +141,18 @@ class MainActivity : ComponentActivity() {
         // И то, где пользователь был: на главной странице или на сайте.
         ReadingState.saveHome(this, UiState.atHome)
         // История чтения для домашней страницы: адрес, заголовок и сайт.
-        WebHolder.webView?.url?.takeIf { !UiState.atHome && isWebUrl(it) }?.let { url ->
+        // При открытой главе в новом окне активна именно она, а не скрытая под ней страница.
+        val engine = WebHolder.engineRef
+        val page =
+            engine?.activePage()
+                ?: WebHolder.webView?.url?.takeIf(::isWebUrl)?.let { it to UiState.pageTitle }
+        if (!UiState.atHome && page != null) {
+            val (url, title) = page
             val siteId =
-                WebHolder.engineRef?.site?.id
+                engine?.site?.id
                     ?.takeIf { id -> SitesStore.sites.value.any { it.id == id } }.orEmpty()
-            ReadingState.rememberPage(this, url, UiState.pageTitle, siteId)
-            History.add(this, url, UiState.pageTitle, siteId)
+            ReadingState.rememberPage(this, url, title, siteId)
+            History.add(this, url, title, siteId)
         }
         Thread { runCatching { CookieManager.getInstance().flush() } }.start()
         WebHolder.webView?.onPause()

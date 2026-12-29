@@ -4,7 +4,11 @@ import android.webkit.WebView
 import kotlin.math.roundToInt
 
 /** Координаты WebView физические, а старые позиции из window.scrollY хранятся в CSS-пикселях. */
-internal class ReadingPosition(private val view: WebView) {
+internal class ReadingPosition(
+    private val view: WebView,
+    /** Сохраняет только тот WebView, который сейчас действительно видит читатель. */
+    private val active: () -> Boolean = { true },
+) {
     private var page: String? = null
     private var siteId = ""
     private var target = 0f
@@ -69,7 +73,7 @@ internal class ReadingPosition(private val view: WebView) {
 
     fun save() {
         val url = page ?: return
-        if (view.url != url || !view.isShown) return
+        if (!active() || view.url != url || !view.isShown) return
         // Не записываем ноль, пока картинки и текст ещё не создали достаточную высоту.
         val scroll = if (target > 0f) target else view.scrollY / view.scale
         val progress = if (target > 0f) null else view.chapterProgress()

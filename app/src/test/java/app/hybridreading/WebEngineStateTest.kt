@@ -15,9 +15,18 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowWebView
+
+@Implements(WebView::class)
+class ShadowWebViewScale : ShadowWebView() {
+    @Implementation
+    fun getScale(): Float = 1f
+}
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [ShadowWebViewScale::class])
 class WebEngineStateTest {
     @Test
     fun pickerRejectsInvalidOrOversizedPayloads() {
@@ -65,6 +74,58 @@ class WebEngineStateTest {
         assertFalse(engine.pageReadyScript().contains("ink-adblock"))
         view.webViewClient.doUpdateVisitedHistory(view, "https://second.example/chapter#next", false)
         assertEquals("https://second.example/chapter#next", engine.currentUrl)
+        engine.dispose()
+    }
+
+    @Test
+    fun spaHistoryUpdateRestoresCurrentChapterEvenWhenProgressMarksLoading() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        engine.site = Site("example.com", "Book", "https://example.com/")
+        val view = engine.createMain()
+        activity.setContentView(view)
+        view.loadUrl("https://example.com/spa")
+        view.webViewClient.onPageStarted(view, "https://example.com/spa", null)
+        view.webViewClient.onPageFinished(view, "https://example.com/spa")
+        assertEquals("https://example.com/spa", ReadingState.resumeUrl(activity, "example.com", "https://example.com/"))
+
+        // Так WebView сообщает о history.pushState у SPA: прогресс 10 уже ставит loading,
+        // но новый документ не загружается, и адрес главы надо запомнить сразу.
+        view.loadUrl("https://example.com/spa?ch=4")
+        view.webChromeClient!!.onProgressChanged(view, 10)
+        view.webViewClient.doUpdateVisitedHistory(view, "https://example.com/spa?ch=4", false)
+
+        assertEquals(
+            "https://example.com/spa?ch=4",
+            ReadingState.resumeUrl(activity, "example.com", "https://example.com/"),
+        )
+        engine.dispose()
+    }
+
+    @Test
+    fun fullPageLoadKeepsPreviousPageUntilNewDocumentFinishes() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        engine.site = Site("example.com", "Book", "https://example.com/")
+        val view = engine.createMain()
+        activity.setContentView(view)
+        view.loadUrl("https://example.com/chapter1")
+        view.webViewClient.onPageFinished(view, "https://example.com/chapter1")
+
+        view.loadUrl("https://example.com/chapter2")
+        view.webViewClient.onPageStarted(view, "https://example.com/chapter2", null)
+        view.webChromeClient!!.onProgressChanged(view, 10)
+        view.webViewClient.doUpdateVisitedHistory(view, "https://example.com/chapter2", false)
+        assertEquals(
+            "https://example.com/chapter1",
+            ReadingState.resumeUrl(activity, "example.com", "https://example.com/"),
+        )
+
+        view.webViewClient.onPageFinished(view, "https://example.com/chapter2")
+        assertEquals(
+            "https://example.com/chapter2",
+            ReadingState.resumeUrl(activity, "example.com", "https://example.com/"),
+        )
         engine.dispose()
     }
 

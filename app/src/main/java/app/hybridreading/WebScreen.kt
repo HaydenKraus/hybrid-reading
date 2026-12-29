@@ -85,12 +85,7 @@ object WebHolder {
         webView?.let { WebHolder.engineRef?.previewHidden(selector) }
     }
 
-    fun goBack(): Boolean {
-        val view = webView ?: return false
-        if (!view.canGoBack()) return false
-        view.goBack()
-        return true
-    }
+    fun goBack(): Boolean = engineRef?.goBack() ?: false
 
     fun reload() {
         webView?.reload()
