@@ -20,7 +20,7 @@ android {
         applicationId = "app.hybridreading"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
+        versionCode = 38
         versionName = "2.7.1"
     }
 

@@ -65,6 +65,19 @@ class WebEngineStateTest {
     }
 
     @Test
+    fun pageReadyScriptDoesNotForceSmoothScrollOrImageHeight() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        val script = engine.pageReadyScript()
+        // Виртуальные манга-читалки сами корректируют scrollY при подгрузке страниц:
+        // плавный скролл и принудительный height:auto ломают их ленту.
+        assertFalse(script.contains("scroll-behavior:smooth"))
+        assertFalse(script.contains("height:auto"))
+        assertTrue(script.contains("max-width:100%"))
+        engine.dispose()
+    }
+
+    @Test
     fun navigationTracksActualDocumentAndSingleCosmeticFallback() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val engine = WebEngineState(activity)

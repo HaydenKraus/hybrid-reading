@@ -421,9 +421,8 @@ internal class WebEngineState(private val context: Context) {
 
     private fun smoothJs(): String =
         "if(!window.__inkSmooth){window.__inkSmooth=true;var st=document.createElement('style');" +
-            "st.textContent='html{scroll-behavior:smooth!important}'+" +
-            "'html,body{overscroll-behavior:none}'+" +
-            "'img,video,canvas{max-width:100%!important;height:auto}'+" +
+            "st.textContent='html,body{overscroll-behavior:none}'+" +
+            "'img,video,canvas{max-width:100%}'+" +
             "'pre,table{max-width:100%;overflow-x:auto}'+" +
             "'body{overflow-x:clip;word-break:break-word}';" +
             "(document.head||document.documentElement).appendChild(st);}"
