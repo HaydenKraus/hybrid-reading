@@ -8,6 +8,7 @@ internal class ReadingPosition(
     private val view: WebView,
     /** Сохраняет только тот WebView, который сейчас действительно видит читатель. */
     private val active: () -> Boolean = { true },
+    private val titleProvider: () -> String = { view.title.orEmpty() },
 ) {
     private var page: String? = null
     private var siteId = ""
@@ -58,7 +59,7 @@ internal class ReadingPosition(
         val y = (target * view.scale).roundToInt()
         // WebView может сдвинуть текст после первого кадра, когда применит стили и якоря.
         if (view.scrollY == y && y > 0) {
-            if (++stableChecks >= 5) {
+            if (++stableChecks >= 3) {
                 target = 0f
                 return
             }
@@ -68,17 +69,20 @@ internal class ReadingPosition(
         }
         if (--retries > 0) {
             view.postDelayed(restore, 250)
+        } else {
+            target = 0f
         }
     }
 
-    fun save() {
+    fun save(withRecent: Boolean = false) {
         val url = page ?: return
-        if (!active() || view.url != url || !view.isShown) return
+        if (!active() || view.url != url || view.windowToken == null) return
         // Не записываем ноль, пока картинки и текст ещё не создали достаточную высоту.
         val scroll = if (target > 0f) target else view.scrollY / view.scale
         val progress = if (target > 0f) null else view.chapterProgress()
         val shortPage = target <= 0f && view.contentHeight > 0 && view.height > 0 && progress == null
-        ReadingState.save(view.context, url, scroll, siteId, progress, clearProgress = shortPage)
+        val pageTitle = if (withRecent) titleProvider() else null
+        ReadingState.save(view.context, url, scroll, siteId, progress, clearProgress = shortPage, title = pageTitle)
     }
 }
 

@@ -11,11 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,10 +38,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -239,6 +245,30 @@ fun HomeScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
+        bottomBar = {
+            if (!settingsOpen) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+                ) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                SearchEntry(search, { search = it }, onBrowse)
+                            }
+                            FilledTonalIconButton(onClick = { addOpen = true }) {
+                                Icon(Icons.Filled.Add, contentDescription = "Добавить сайт")
+                            }
+                        }
+                    }
+                }
+            }
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -248,7 +278,10 @@ fun HomeScreen(
         ) {
             if (settingsOpen) {
                 item("appearance") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
+                    ) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -267,7 +300,10 @@ fun HomeScreen(
                 }
 
                 item("menu-settings") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
+                    ) {
                         Column(
                             Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -284,7 +320,10 @@ fun HomeScreen(
                 }
 
                 item("adblock") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
+                    ) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -334,7 +373,10 @@ fun HomeScreen(
                 }
 
                 item("profile") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
+                    ) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -359,7 +401,10 @@ fun HomeScreen(
                 }
 
                 item("update") {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
+                    ) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -403,11 +448,14 @@ fun HomeScreen(
                     }
                 }
             } else {
-                item("search") { SearchEntry(search, { search = it }, onBrowse) }
                 if (search.isBlank()) {
                     recents.firstOrNull()?.let { first ->
                         item("continue") {
-                            ContinueReadingCard(first, agoLabel(first.time)) { onContinue(first) }
+                            val progress =
+                                remember(first.url, first.time) {
+                                    ReadingState.progressFor(context, first.url)
+                                }
+                            ContinueReadingCard(first, agoLabel(first.time), progress) { onContinue(first) }
                         }
                     }
                     if (recents.size > 1) {
@@ -418,10 +466,14 @@ fun HomeScreen(
                     }
                 }
                 item("sites-title") {
-                    HomeSection("Мои сайты", "Добавить", { addOpen = true }, Icons.Filled.Add)
+                    HomeSection("Мои сайты")
                     if (matchingSites.isEmpty()) {
                         Text(
-                            if (search.isBlank()) "Добавьте первый сайт, чтобы начать чтение." else "Сайты не найдены",
+                            if (search.isBlank()) {
+                                "Нажмите «+» внизу, чтобы добавить первый сайт."
+                            } else {
+                                "Сайты не найдены"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -439,6 +491,7 @@ fun HomeScreen(
                     Card(
                         onClick = { settingsOpen = true },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = amoledCardBorder(),
                     ) {
                         Column(
                             Modifier.fillMaxWidth().padding(14.dp),

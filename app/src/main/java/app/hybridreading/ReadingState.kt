@@ -29,6 +29,7 @@ object ReadingState {
         siteId: String,
         progress: Float? = null,
         clearProgress: Boolean = false,
+        title: String? = null,
     ) {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return
         if ('\n' in url || '\r' in url || !scroll.isFinite() || scroll < 0f) return
@@ -65,6 +66,10 @@ object ReadingState {
             } else if (progress != null && progress.isFinite()) {
                 putFloat(PROGRESS_PREFIX + url, progress.coerceIn(0f, 1f))
             }
+            if (title != null) {
+                val current = prefs.getString(KEY_RECENT, null)
+                putString(KEY_RECENT, updatedRecent(current, url, title, siteId))
+            }
         }
     }
 
@@ -80,15 +85,25 @@ object ReadingState {
     ) {
         if (!url.startsWith("http")) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val current = prefs.getString(KEY_RECENT, null).orEmpty()
-        val lines = current.lineSequence().filter { it.isNotBlank() }.toMutableList()
+        val current = prefs.getString(KEY_RECENT, null)
+        prefs.edit { putString(KEY_RECENT, updatedRecent(current, url, title, siteId)) }
+    }
+
+    /** Новая запись сверху; старые записи того же адреса заменяются, хвост обрезается до MAX_RECENT. */
+    private fun updatedRecent(
+        current: String?,
+        url: String,
+        title: String,
+        siteId: String,
+    ): String {
+        val lines = current.orEmpty().lineSequence().filter { it.isNotBlank() }.toMutableList()
         val entry =
             listOf(url, title.replace('\t', ' ').replace('\n', ' '), siteId, System.currentTimeMillis().toString())
                 .joinToString("\t")
         lines.removeAll { it.substringBefore('\t') == url }
         lines.add(0, entry)
         while (lines.size > MAX_RECENT) lines.removeAt(lines.size - 1)
-        prefs.edit { putString(KEY_RECENT, lines.joinToString("\n")) }
+        return lines.joinToString("\n")
     }
 
     /** Свежие страницы для домашней страницы, новые сверху. */

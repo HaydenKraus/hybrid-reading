@@ -1,5 +1,6 @@
 package app.hybridreading
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,11 +20,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+@Composable
+internal fun amoledCardBorder(): BorderStroke? =
+    if (LocalAppAppearance.current.mode == AppearanceMode.AMOLED) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    } else {
+        null
+    }
 
 @Composable
 internal fun SettingsHeading(
@@ -44,8 +52,8 @@ internal fun SettingsHeading(
 @Composable
 internal fun HomeSection(
     title: String,
-    action: String,
-    onClick: () -> Unit,
+    action: String? = null,
+    onClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -55,9 +63,11 @@ internal fun HomeSection(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
-        TextButton(onClick = onClick) {
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(action)
+        if (action != null && onClick != null) {
+            TextButton(onClick = onClick) {
+                if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(action)
+            }
         }
     }
 }
@@ -66,14 +76,15 @@ internal fun HomeSection(
 internal fun ContinueReadingCard(
     page: ReadingState.Recent,
     time: String,
+    progress: Float?,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val host = UrlTools.host(page.url) ?: page.url
-    val progress = ReadingState.progressFor(LocalContext.current, page.url)
     Card(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+        border = amoledCardBorder(),
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -122,7 +133,11 @@ internal fun RecentReadingRow(
     time: String,
     onClick: () -> Unit,
 ) {
-    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = amoledCardBorder(),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -155,6 +170,7 @@ internal fun HomeSiteRow(
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = if (active) colors.primaryContainer else colors.surface),
+        border = amoledCardBorder(),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

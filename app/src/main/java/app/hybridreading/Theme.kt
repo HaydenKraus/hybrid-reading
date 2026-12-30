@@ -53,6 +53,12 @@ fun InkTheme(content: @Composable () -> Unit) {
                 }
             val text = Color(appearance.foregroundColor)
             val surface = Color(appearance.surfaceColor)
+            val low =
+                Color(ColorUtils.blendARGB(appearance.background, appearance.foregroundColor, 0.03f))
+            val high =
+                Color(ColorUtils.blendARGB(appearance.background, appearance.foregroundColor, 0.06f))
+            val highest =
+                Color(ColorUtils.blendARGB(appearance.background, appearance.foregroundColor, 0.09f))
             val container = ColorUtils.blendARGB(appearance.surfaceColor, appearance.accents.first(), 0.15f)
             val primary = legibleAccent(appearance.accents.first(), appearance.background)
             val secondary = legibleAccent(appearance.accents.last(), appearance.background)
@@ -75,10 +81,10 @@ fun InkTheme(content: @Composable () -> Unit) {
                 outlineVariant = Color(appearance.borderColor),
                 surfaceTint = Color.Transparent,
                 surfaceContainerLowest = Color(appearance.background),
-                surfaceContainerLow = surface,
+                surfaceContainerLow = low,
                 surfaceContainer = surface,
-                surfaceContainerHigh = surface,
-                surfaceContainerHighest = surface,
+                surfaceContainerHigh = high,
+                surfaceContainerHighest = highest,
             )
         }
     val view = LocalView.current

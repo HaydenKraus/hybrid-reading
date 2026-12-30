@@ -81,4 +81,33 @@ class ReadingStateTest {
         assertEquals(-1f, ReadingState.scrollFor(context, "$url/1"), 0f)
         assertEquals(8f, ReadingState.scrollFor(context, "$url/12"), 0f)
     }
+
+    @Test
+    fun saveWithTitleAtomicallyUpdatesPositionAndRecent() {
+        ReadingState.save(context, url, 120f, "site", 0.5f, title = "Глава 5")
+        assertEquals(120f, ReadingState.scrollFor(context, url), 0f)
+        assertEquals(0.5f, ReadingState.progressFor(context, url))
+        val recent = ReadingState.recentPages(context).single()
+        assertEquals(url, recent.url)
+        assertEquals("Глава 5", recent.title)
+        assertEquals("site", recent.siteId)
+    }
+
+    @Test
+    fun saveWithTitleReplacesRecentEntryWithoutDuplicates() {
+        val other = "$url/other"
+        ReadingState.rememberPage(context, other, "Другая", "site")
+        ReadingState.rememberPage(context, url, "Старая глава", "site")
+        ReadingState.save(context, url, 120f, "site", 0.5f, title = "Глава 5\tновая")
+        val recent = ReadingState.recentPages(context)
+        assertEquals(listOf(url, other), recent.map { it.url })
+        assertEquals("Глава 5 новая", recent.first().title)
+    }
+
+    @Test
+    fun saveWithoutTitleKeepsExistingRecentEntry() {
+        ReadingState.rememberPage(context, url, "Старое название", "site")
+        ReadingState.save(context, url, 30f, "site")
+        assertEquals("Старое название", ReadingState.recentPages(context).single().title)
+    }
 }

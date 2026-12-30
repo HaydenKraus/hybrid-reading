@@ -246,11 +246,11 @@ internal class WebEngineState(private val context: Context) {
     private fun popupIsReading(): Boolean = isReadingPopup(popup?.url)
 
     /** Сохраняем тот WebView, который читатель видит сейчас: попап важнее скрытой под ним страницы. */
-    fun savePosition() {
+    fun savePosition(withRecent: Boolean = false) {
         if (popupIsReading()) {
-            popupPosition?.save()
+            popupPosition?.save(withRecent)
         } else {
-            position?.save()
+            position?.save(withRecent)
         }
     }
 
@@ -479,7 +479,7 @@ internal class WebEngineState(private val context: Context) {
                     return super.dispatchTouchEvent(event)
                 }
             }
-        val reading = ReadingPosition(view) { !popupIsReading() }
+        val reading = ReadingPosition(view, active = { !popupIsReading() }, titleProvider = { titleText })
         position = reading
         view.setOnScrollChangeListener { _, _, y, _, oldY ->
             if (y != oldY) {
@@ -723,7 +723,12 @@ internal class WebEngineState(private val context: Context) {
                 media.activate(null)
                 previous?.let { invalidatePage(it) }
                 popupPosition?.clear()
-                popupPosition = ReadingPosition(popupView) { popup === popupView && isReadingPopup(popupView.url) }
+                popupPosition =
+                    ReadingPosition(
+                        popupView,
+                        active = { popup === popupView && isReadingPopup(popupView.url) },
+                        titleProvider = { popupTitle ?: titleText },
+                    )
                 popupView.setOnScrollChangeListener { _, _, y, _, oldY ->
                     if (y != oldY) popupPosition?.scrolled()
                 }
@@ -1050,33 +1055,6 @@ internal fun sameUrl(
 }
 
 internal fun jsQuote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
-/** Плавная прокрутка: якорные переходы и скролл внутри контейнеров идут без рывков. */
-internal const val SMOOTH_JS = """
-(function () {
-  try {
-    if (window.__inkSmooth) { return; }
-    window.__inkSmooth = true;
-    var style = document.createElement('style');
-    style.textContent =
-      'html{scroll-behavior:smooth!important}' +
-      'html,body{overscroll-behavior:none}' +
-      'img,video,canvas{max-width:100%!important;height:auto}' +
-      'pre,table{max-width:100%;overflow-x:auto}' +
-      'body{overflow-x:clip;word-break:break-word}';
-    (document.head || document.documentElement).appendChild(style);
-  } catch (e) {}
-})();
-"""
-
-/** Постоянное хранилище: сайт просит его сам, но без жеста браузер отвечает отказом. */
-internal const val PERSIST_JS = """
-(function () {
-  try {
-    if (navigator.storage && navigator.storage.persist) { navigator.storage.persist(); }
-  } catch (e) {}
-})();
-"""
 
 /** Прячет все сохранённые блоки: одна таблица стилей на страницу. */
 internal fun hiddenCssJs(css: String): String =

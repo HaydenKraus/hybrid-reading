@@ -259,12 +259,14 @@ class MenuController(private val context: Context, private val parent: FrameLayo
             button.background = appearance.buttonBackground(context.resources.displayMetrics.density, icon = true)
             button.imageTintList = tint
         }
+        val strokeWidth = dp(1).coerceAtLeast(1)
         items.forEach { item ->
             item.caption.setTextColor(appearance.foregroundColor)
             item.caption.background =
                 GradientDrawable().apply {
                     cornerRadius = dp(4).toFloat()
                     setColor(appearance.background)
+                    setStroke(strokeWidth, appearance.borderColor)
                 }
         }
     }

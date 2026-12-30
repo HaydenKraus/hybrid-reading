@@ -136,8 +136,9 @@ class MainActivity : ComponentActivity() {
 
     // Куки сбрасываем на диск в фоне: синхронный flush() в onStop — это дисковый I/O в главном потоке.
     override fun onStop() {
-        // Запоминаем место чтения: если систему ночью всё-таки выгрузит, откроем ту же страницу.
-        WebHolder.engineRef?.savePosition()
+        // Запоминаем место чтения и последнюю страницу одной транзакцией:
+        // если систему ночью всё-таки выгрузит, откроем ту же страницу.
+        WebHolder.engineRef?.savePosition(withRecent = !UiState.atHome)
         // И то, где пользователь был: на главной странице или на сайте.
         ReadingState.saveHome(this, UiState.atHome)
         // История чтения для домашней страницы: адрес, заголовок и сайт.
@@ -151,7 +152,6 @@ class MainActivity : ComponentActivity() {
             val siteId =
                 engine?.site?.id
                     ?.takeIf { id -> SitesStore.sites.value.any { it.id == id } }.orEmpty()
-            ReadingState.rememberPage(this, url, title, siteId)
             History.add(this, url, title, siteId)
         }
         Thread { runCatching { CookieManager.getInstance().flush() } }.start()
@@ -239,11 +239,7 @@ private fun AppRoot(
 
     fun showHome() {
         if (!home) {
-            WebHolder.engineRef?.savePosition()
-            WebHolder.webView?.url?.takeIf(::isWebUrl)?.let { url ->
-                val savedId = sites.firstOrNull { it.id == currentSite?.id }?.id.orEmpty()
-                ReadingState.rememberPage(context, url, UiState.pageTitle, savedId)
-            }
+            WebHolder.engineRef?.savePosition(withRecent = true)
         }
         home = true
     }

@@ -130,6 +130,30 @@ class WebEngineStateTest {
     }
 
     @Test
+    fun savingPositionWithRecentStoresCurrentTitleAtomically() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        engine.site = Site("example.com", "Book", "https://example.com/")
+        val view = engine.createMain()
+        activity.setContentView(view)
+        view.loadUrl("https://example.com/chapter7")
+        view.webViewClient.onPageStarted(view, "https://example.com/chapter7", null)
+        view.webViewClient.onPageFinished(view, "https://example.com/chapter7")
+        view.webChromeClient!!.onReceivedTitle(view, "Chapter 7")
+        engine.savePosition(withRecent = true)
+
+        val recent = ReadingState.recentPages(activity).first()
+        assertEquals("https://example.com/chapter7", recent.url)
+        assertEquals("Chapter 7", recent.title)
+        assertEquals("example.com", recent.siteId)
+        assertEquals(
+            "https://example.com/chapter7",
+            ReadingState.resumeUrl(activity, "example.com", "https://example.com/"),
+        )
+        engine.dispose()
+    }
+
+    @Test
     fun unchangedSettingsDoNotResendCosmeticStyles() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val engine = WebEngineState(activity)

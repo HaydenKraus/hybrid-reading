@@ -108,6 +108,9 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 12.dp),
                 )
+                Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                    AppearancePreview(preview)
+                }
                 Column(
                     modifier =
                         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
@@ -152,7 +155,6 @@ fun AppearanceDialog(onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    AppearancePreview(preview)
                     if (mode == AppearanceMode.CUSTOM) {
                         Text("Готовые цвета", style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
