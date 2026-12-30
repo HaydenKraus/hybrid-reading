@@ -290,6 +290,16 @@ class AdBlockEngineTest {
     }
 
     @Test
+    fun asciiTokenFastPathAndUnicodeFallbackMatchTheSameRules() {
+        val engine = engine("/BannerAd.js", "/реклама.js")
+        assertTrue(engine.shouldBlock("news.net", "/x/BANNERAD.JS", "news.net"))
+        assertTrue(engine.shouldBlock("news.net", "/bannerad.js?q=привет", "news.net"))
+        assertFalse(engine.shouldBlock("news.net", "/banner-other.js", "news.net"))
+        assertTrue(engine.shouldBlock("news.net", "/реклама.js", "news.net"))
+        assertTrue(engine.shouldBlock("news.net", "/x/РЕКЛАМА.js", "news.net"))
+    }
+
+    @Test
     fun realListsParse() {
         val dir = File("src/main/assets/adblock")
         val files = dir.listFiles().orEmpty().filter { it.extension == "txt" }.sortedBy { it.name }

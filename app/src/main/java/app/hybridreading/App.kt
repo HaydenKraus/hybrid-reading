@@ -16,6 +16,6 @@ class App : Application() {
         BackupWorker.schedule(this)
         // Отладка WebView — только в debug-сборке: в релизе чужая страница не должна получить CDP.
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        WebView.setWebContentsDebuggingEnabled(debuggable)
+        if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
     }
 }

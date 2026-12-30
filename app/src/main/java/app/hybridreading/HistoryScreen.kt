@@ -110,6 +110,7 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(entries, key = { it.url }) { entry ->
+                    val host = remember(entry.url) { UrlTools.host(entry.url) ?: entry.url }
                     Row(
                         modifier =
                             Modifier
@@ -120,13 +121,13 @@ fun HistoryScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                entry.title.ifBlank { UrlTools.host(entry.url) ?: entry.url },
+                                entry.title.ifBlank { host },
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                UrlTools.host(entry.url) ?: entry.url,
+                                host,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

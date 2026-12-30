@@ -87,6 +87,17 @@ object SiteCache {
         }
     }
 
+    /** Удалённый сайт не должен оставлять свои сохранённые показатели кэша. */
+    fun clearStats(
+        context: Context,
+        siteId: String,
+    ) {
+        context.getSharedPreferences(STATS, Context.MODE_PRIVATE).edit {
+            remove("b_$siteId")
+            remove("t_$siteId")
+        }
+    }
+
     /** Занятое хранилищем origin, байт; null — не удалось узнать (сайт не открылся). */
     fun measure(
         context: Context,

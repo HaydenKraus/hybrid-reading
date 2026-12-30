@@ -17,8 +17,14 @@ internal object AdBlockSiteStore {
 
     private const val PREFS = "adblock_sites"
     private const val KEY_POLICIES = "policies"
+    private const val CACHE_LIMIT = 512
     private val defaults = Policy()
     private val main = Handler(Looper.getMainLooper())
+    private val hostCache =
+        object : LinkedHashMap<String, String?>(CACHE_LIMIT, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String?>?): Boolean =
+                size > CACHE_LIMIT
+        }
 
     @Volatile private var saved: Map<String, Policy> = emptyMap()
 
@@ -119,12 +125,26 @@ internal object AdBlockSiteStore {
     }
 
     internal fun normalizeHost(host: String?): String? {
-        val raw = host?.trim()?.removeSurrounding("[", "]")?.trimEnd('.')?.lowercase(Locale.ROOT) ?: return null
+        if (host == null) return null
+        synchronized(hostCache) {
+            if (hostCache.containsKey(host)) return hostCache[host]
+        }
+        val normalized = computeNormalizedHost(host)
+        synchronized(hostCache) { hostCache[host] = normalized }
+        return normalized
+    }
+
+    private fun computeNormalizedHost(host: String): String? {
+        val raw = host.trim().removeSurrounding("[", "]").trimEnd('.').lowercase(Locale.ROOT)
         if (raw.isEmpty() || raw.any { it.isWhitespace() || it in "/?#@\\" }) return null
         if (':' in raw) return raw.takeIf { it.all { ch -> ch in "0123456789abcdef:." } }
         val ascii =
-            runCatching { IDN.toASCII(raw, IDN.ALLOW_UNASSIGNED).lowercase(Locale.ROOT) }.getOrNull()
-                ?: return null
+            if (raw.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }) {
+                raw
+            } else {
+                runCatching { IDN.toASCII(raw, IDN.ALLOW_UNASSIGNED).lowercase(Locale.ROOT) }.getOrNull()
+                    ?: return null
+            }
         if (ascii.length > 253 ||
             ascii.split('.').any { label ->
                 label.isEmpty() || label.length > 63 || label.startsWith('-') || label.endsWith('-') ||

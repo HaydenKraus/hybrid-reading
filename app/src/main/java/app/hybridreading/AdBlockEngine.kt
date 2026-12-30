@@ -10,6 +10,13 @@ internal class AdBlockEngine private constructor(
     private val pageExceptions: List<PageException>,
     val stats: Stats,
 ) {
+    private val asciiTokens: Map<Long, List<NetworkRule>> =
+        buildMap {
+            for ((token, rules) in tokens) {
+                packToken(token)?.let { put(it, rules) }
+            }
+        }
+
     class Stats(
         val lines: Int,
         val hostRules: Int,
@@ -20,7 +27,8 @@ internal class AdBlockEngine private constructor(
 
     private class Domains(val include: Set<String>, val exclude: Set<String>) {
         fun matches(host: String?): Boolean {
-            if (host.isNullOrEmpty()) return include.isEmpty() && exclude.isEmpty()
+            if (include.isEmpty() && exclude.isEmpty()) return true
+            if (host.isNullOrEmpty()) return false
             val suffixes = suffixes(host)
             return suffixes.none { it in exclude } && (include.isEmpty() || suffixes.any { it in include })
         }
@@ -86,14 +94,73 @@ internal class AdBlockEngine private constructor(
         }
         suffixes(request).forEach { inspect(hosts[it]) }
         // Пять букв из обязательного литерала: URL проверяется без обхода всех общих правил.
-        val lower = url.lowercase()
-        val seen = HashSet<String>()
-        for (i in 0..lower.length - TOKEN_LENGTH) {
-            val token = lower.substring(i, i + TOKEN_LENGTH)
-            if (seen.add(token)) inspect(tokens[token])
+        if (isPrintableAscii(url)) {
+            val seen = PackedSet(url.length)
+            var packed = 0L
+            var windows = 0
+            for (char in url) {
+                val code = (if (char in 'A'..'Z') char.code + 32 else char.code).toLong()
+                packed = ((packed shl 7) or code) and PACK_MASK
+                windows++
+                if (windows >= TOKEN_LENGTH && seen.add(packed)) inspect(asciiTokens[packed])
+            }
+        } else {
+            val lower = url.lowercase()
+            val seen = HashSet<String>()
+            for (i in 0..lower.length - TOKEN_LENGTH) {
+                val token = lower.substring(i, i + TOKEN_LENGTH)
+                if (seen.add(token)) inspect(tokens[token])
+            }
         }
         inspect(unindexed)
         return priority == 1 || priority == 3
+    }
+
+    private class PackedSet(expectedSize: Int) {
+        private var table = LongArray(tableSize(expectedSize))
+        private var size = 0
+
+        fun add(value: Long): Boolean {
+            if ((size + 1) * 4 >= table.size * 3) rehash()
+            val mask = table.size - 1
+            var index = slot(value, mask)
+            while (true) {
+                val current = table[index]
+                if (current == 0L) {
+                    table[index] = value
+                    size++
+                    return true
+                }
+                if (current == value) return false
+                index = (index + 1) and mask
+            }
+        }
+
+        private fun rehash() {
+            val old = table
+            table = LongArray(old.size * 2)
+            size = 0
+            for (value in old) {
+                if (value != 0L) add(value)
+            }
+        }
+
+        private fun slot(
+            value: Long,
+            mask: Int,
+        ): Int {
+            var x = value xor (value ushr 35)
+            x *= -0x61c8864680b583ebL
+            x = x xor (x ushr 32)
+            return x.toInt() and mask
+        }
+
+        private fun tableSize(expected: Int): Int {
+            var capacity = 8
+            val needed = maxOf(8, expected * 2)
+            while (capacity < needed) capacity = capacity shl 1
+            return capacity
+        }
     }
 
     /** Каждый селектор изолирован: неподдержанный CSS не отменяет остальные правила. */
@@ -124,6 +191,21 @@ internal class AdBlockEngine private constructor(
 
     companion object {
         private const val TOKEN_LENGTH = 5
+        private const val PACK_MASK = (1L shl (7 * TOKEN_LENGTH)) - 1
+
+        private fun isPrintableAscii(value: String): Boolean = value.all { it.code in 32..126 }
+
+        private fun packToken(token: String): Long? {
+            if (token.length != TOKEN_LENGTH) return null
+            var packed = 0L
+            for (char in token) {
+                val code = char.code
+                if (code !in 32..126) return null
+                packed = (packed shl 7) or code.toLong()
+            }
+            return packed
+        }
+
         private val TYPE_NAMES =
             mapOf(
                 "script" to "script", "image" to "image", "stylesheet" to "stylesheet", "font" to "font",

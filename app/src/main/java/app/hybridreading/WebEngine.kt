@@ -45,6 +45,7 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 // Для чтения, входа на сайты и Cache API нужен JS. Локальные данные Android ему недоступны.
 @SuppressLint("SetJavaScriptEnabled")
@@ -330,7 +331,25 @@ internal class WebEngineState(private val context: Context) {
             documentLoading = false
             error = "Встроенный браузер перезапустился: страница упала (не хватило памяти)."
             generation++
+        } else if (view === popup) {
+            // Диалог попапа держит ссылку на WebView: без сброса он останется с мёртвым окном.
+            media.activate(null)
+            popupPosition = null
+            popup = null
+            popupTitle = null
+            popupDocumentLoading = false
+            popupLeftSite.remove(view)
+            position?.save()
         }
+    }
+
+    /** Пауза/возобновление попапа вместе с основным WebView: иначе он продолжает жечь батарею. */
+    fun pausePopup() {
+        runCatching { popup?.onPause() }
+    }
+
+    fun resumePopup() {
+        runCatching { popup?.onResume() }
     }
 
     private var pickerPort: WebMessagePort? = null
@@ -472,6 +491,7 @@ internal class WebEngineState(private val context: Context) {
     }
 
     fun createMain(): WebView {
+        AdBlock.ensureServiceWorkerClient()
         val view =
             object : WebView(context) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -481,10 +501,14 @@ internal class WebEngineState(private val context: Context) {
             }
         val reading = ReadingPosition(view, active = { !popupIsReading() }, titleProvider = { titleText })
         position = reading
+        var lastProgressY = -1
         view.setOnScrollChangeListener { _, _, y, _, oldY ->
             if (y != oldY) {
                 reading.scrolled()
-                onReadingProgress()
+                if (abs(y - lastProgressY) >= 4) {
+                    lastProgressY = y
+                    onReadingProgress()
+                }
             }
         }
         applySettings(view)

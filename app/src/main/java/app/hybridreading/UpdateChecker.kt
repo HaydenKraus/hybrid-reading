@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -18,6 +19,8 @@ import java.net.URL
  */
 object UpdateChecker {
     private const val API = "https://api.github.com/repos/HaydenKraus/hybrid-reading/releases/latest"
+    private const val MAX_RESPONSE_CHARS = 512 * 1024
+    private const val TEMP_UPDATE_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
     data class Release(
         val version: String,
@@ -32,7 +35,7 @@ object UpdateChecker {
 
         data class Actual(val version: String) : Check
 
-        data class Failed(val message: String) : Check
+        data class Failed(val message: String, val retryable: Boolean = false) : Check
     }
 
     fun checkInstalledVersion(): String = BuildConfig.VERSION_NAME
@@ -47,10 +50,24 @@ object UpdateChecker {
                 setRequestProperty("User-Agent", "HybridReading/${BuildConfig.VERSION_NAME}")
             }
         return try {
-            if (connection.responseCode != 200) {
-                return Check.Failed("GitHub ответил кодом ${connection.responseCode}")
+            val code = connection.responseCode
+            if (code != 200) {
+                return Check.Failed("GitHub ответил кодом $code", retryable = code >= 500)
             }
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val body =
+                connection.inputStream.bufferedReader().use { reader ->
+                    val text = StringBuilder()
+                    val chunk = CharArray(8192)
+                    while (true) {
+                        val count = reader.read(chunk)
+                        if (count < 0) break
+                        if (text.length + count > MAX_RESPONSE_CHARS) {
+                            return Check.Failed("Слишком большой ответ GitHub")
+                        }
+                        text.append(chunk, 0, count)
+                    }
+                    text.toString()
+                }
             val json = JSONObject(body)
             val tag = json.optString("tag_name").ifBlank { return Check.Failed("В ответе нет тега релиза") }
             val version = tag.removePrefix("v").trim()
@@ -79,7 +96,7 @@ object UpdateChecker {
                 Check.Actual(BuildConfig.VERSION_NAME)
             }
         } catch (e: Exception) {
-            Check.Failed(e.message ?: "Не удалось связаться с GitHub")
+            Check.Failed(e.message ?: "Не удалось связаться с GitHub", retryable = e is IOException)
         } finally {
             connection.disconnect()
         }
@@ -117,6 +134,17 @@ object UpdateChecker {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "HybridReading/${BuildConfig.VERSION_NAME}")
             }
+        val cutoff = System.currentTimeMillis() - TEMP_UPDATE_MAX_AGE_MS
+        context.cacheDir.listFiles()?.forEach { file ->
+            if (
+                file.isFile &&
+                file.name.startsWith("update-") &&
+                file.name.endsWith(".apk") &&
+                file.lastModified() < cutoff
+            ) {
+                file.delete()
+            }
+        }
         val target = File.createTempFile("update-", ".apk", context.cacheDir)
         try {
             if (connection.responseCode !in 200..299) {

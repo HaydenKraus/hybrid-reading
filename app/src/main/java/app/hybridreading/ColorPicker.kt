@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -139,6 +140,7 @@ internal fun ColorPickerDialog(
     }
 
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
+    val hueBrush = remember { Brush.horizontalGradient((0..6).map { Color(pickerColor(it * 60f, 1f, 1f)) }) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).heightIn(max = maxHeight),
@@ -173,14 +175,7 @@ internal fun ColorPickerDialog(
                         valueRange = 0f..360f,
                         modifier = Modifier.semantics { contentDescription = "$label: оттенок" },
                         track = {
-                            Box(
-                                Modifier.fillMaxWidth().height(12.dp).background(
-                                    Brush.horizontalGradient(
-                                        (0..6).map { Color(pickerColor(it * 60f, 1f, 1f)) },
-                                    ),
-                                    RoundedCornerShape(4.dp),
-                                ),
-                            )
+                            Box(Modifier.fillMaxWidth().height(12.dp).background(hueBrush, RoundedCornerShape(4.dp)))
                         },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,6 +235,17 @@ private fun SaturationValuePalette(
     onSelect: (Float, Float) -> Unit,
 ) {
     val select by rememberUpdatedState(onSelect)
+    val hueBrush =
+        remember(hue) {
+            Brush.horizontalGradient(listOf(Color.White, Color(pickerColor(hue, 1f, 1f))))
+        }
+    val shadeBrush =
+        remember {
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+        }
+    val density = LocalDensity.current
+    val markerRadius = with(density) { 9.dp.toPx() }
+    val markerStroke = with(density) { 2.dp.toPx() }
     Canvas(
         Modifier.fillMaxWidth().height(170.dp)
             .semantics {
@@ -267,10 +273,10 @@ private fun SaturationValuePalette(
                 }
             },
     ) {
-        drawRect(Brush.horizontalGradient(listOf(Color.White, Color(pickerColor(hue, 1f, 1f)))))
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+        drawRect(hueBrush)
+        drawRect(shadeBrush)
         val center = Offset(saturation * size.width, (1f - brightness) * size.height)
-        drawCircle(Color.Black, 9.dp.toPx(), center, style = Stroke(2.dp.toPx()))
-        drawCircle(Color.White, 7.dp.toPx(), center, style = Stroke(2.dp.toPx()))
+        drawCircle(Color.Black, markerRadius, center, style = Stroke(markerStroke))
+        drawCircle(Color.White, markerRadius * 7f / 9f, center, style = Stroke(markerStroke))
     }
 }

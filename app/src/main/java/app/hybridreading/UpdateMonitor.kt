@@ -25,6 +25,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Необязательные уведомления: проверяем релизы, но никогда не скачиваем и не устанавливаем APK. */
@@ -165,13 +166,16 @@ object UpdateMonitor {
 class UpdateMonitorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!UpdateMonitor.isEnabled(applicationContext)) return Result.success()
+        if (!UpdateMonitor.canNotify(applicationContext)) return Result.success()
         val result =
             try {
                 withContext(Dispatchers.IO) { UpdateChecker.check() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (_: IOException) {
                 return Result.retry()
+            } catch (_: Exception) {
+                return Result.failure()
             }
         if (!UpdateMonitor.isEnabled(applicationContext)) return Result.success()
         return when (result) {
@@ -180,7 +184,7 @@ class UpdateMonitorWorker(context: Context, params: WorkerParameters) : Coroutin
                 Result.success()
             }
             is UpdateChecker.Check.Actual -> Result.success()
-            is UpdateChecker.Check.Failed -> Result.retry()
+            is UpdateChecker.Check.Failed -> if (result.retryable) Result.retry() else Result.success()
         }
     }
 }

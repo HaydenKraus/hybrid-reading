@@ -100,22 +100,27 @@ object WebHolder {
      * ночью. Без pauseTimers таймеры страницы (setTimeout, анимации, опросы) продолжают жечь батарею.
      */
     fun onScreenOff() {
-        val view = webView ?: return
+        val view = webView
+        val engine = engineRef
+        if (view == null && engine == null) return
         pausedForScreen = true
         runCatching {
-            view.onPause()
-            view.pauseTimers()
+            view?.onPause()
+            engine?.pausePopup()
+            view?.pauseTimers()
         }
     }
 
     fun onScreenOn(started: Boolean) {
         if (!started) return
-        val view = webView ?: return
+        val view = webView
+        val engine = engineRef
         if (!pausedForScreen) return
         pausedForScreen = false
         runCatching {
-            view.resumeTimers()
-            view.onResume()
+            view?.resumeTimers()
+            view?.onResume()
+            engine?.resumePopup()
         }
     }
 
@@ -172,8 +177,11 @@ fun WebScreen(
     var protectionHost by remember { mutableStateOf<String?>(null) }
     val findBar = remember(generation) { PageFindBar(context, webView) }
     val addCurrentPage by rememberUpdatedState(onAddCurrentPage)
-    val browserBar = remember(generation) { BrowserBar(context, webView) { url, title -> addCurrentPage(url, title) } }
-    browserBar.visibility = if (showBrowserBar && active) View.VISIBLE else View.GONE
+    val browserBar =
+        remember(generation) {
+            BrowserBar(context, webView) { url, title -> addCurrentPage(url, title) }
+                .also { it.visibility = View.GONE }
+        }
     var menuExpanded by remember(generation) { mutableStateOf(false) }
 
     // Кнопка меню — обычный View поверх WebView в том же контейнере: Compose-оверлей
@@ -312,9 +320,6 @@ fun WebScreen(
 
     SideEffect {
         insetForSearch()
-        menu.applyAppearance(appearance)
-        browserBar.showAddress(engine.currentUrl ?: webView.url)
-        browserBar.applyAppearance(appearance)
         menu.onExpandedChanged = { menuExpanded = it }
         // Свежие значения из композиции — обычные поля, чтобы не пересобирать WebView.
         engine.onPicking = { picking ->
@@ -355,6 +360,24 @@ fun WebScreen(
     val menuPreferencesRevision = MenuPreferences.revision
     LaunchedEffect(menuPreferencesRevision, generation) { menu.applyPreferences() }
     val configuration = LocalConfiguration.current
+    LaunchedEffect(appearance, generation) { menu.applyAppearance(appearance) }
+    LaunchedEffect(
+        showBrowserBar,
+        active,
+        engine.documentRevision,
+        engine.loading,
+        engine.currentUrl,
+        appearance,
+        configuration.densityDpi,
+        generation,
+    ) {
+        val visible = showBrowserBar && active
+        if (visible) {
+            browserBar.showAddress(engine.currentUrl ?: webView.url)
+            browserBar.applyAppearance(appearance)
+        }
+        browserBar.visibility = if (visible) View.VISIBLE else View.GONE
+    }
     LaunchedEffect(configuration.fontScale, configuration.densityDpi, configuration.orientation, generation) {
         menu.refreshLayout()
         findBar.updateConfiguration(configuration)

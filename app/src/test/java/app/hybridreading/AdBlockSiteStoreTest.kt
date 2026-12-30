@@ -56,6 +56,15 @@ class AdBlockSiteStoreTest {
     }
 
     @Test
+    fun normalizeHostHandlesAsciiIdnAndInvalidInputs() {
+        assertEquals("example.com", AdBlockSiteStore.normalizeHost("WWW.Example.COM."))
+        assertEquals("example.com", AdBlockSiteStore.normalizeHost("www.example.com"))
+        assertEquals("xn--e1afmkfd.xn--p1ai", AdBlockSiteStore.normalizeHost("ПРИМЕР.РФ"))
+        assertEquals(null, AdBlockSiteStore.normalizeHost("https://example.com/path"))
+        assertEquals(null, AdBlockSiteStore.normalizeHost("   "))
+    }
+
+    @Test
     fun restoringProfileAndResetKeepDefaultsSmall() {
         AdBlockSiteStore.replacePolicies(
             context,

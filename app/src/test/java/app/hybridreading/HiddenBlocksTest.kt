@@ -77,4 +77,36 @@ class HiddenBlocksTest {
         assertEquals(0, HiddenBlocks.count(context, "example.net"))
         assertEquals(1, HiddenBlocks.count(context, "example.me"))
     }
+
+    @Test
+    fun mutationsInvalidateCachedSelectorsAndCss() {
+        HiddenBlocks.add(context, "example.net", "div.banner")
+        assertEquals("div.banner{display:none!important}", HiddenBlocks.css(context, "example.net"))
+        assertEquals(1, HiddenBlocks.count(context, "example.net"))
+
+        HiddenBlocks.replaceForSites(context, mapOf("example.net" to listOf("#promo")))
+        assertEquals(listOf("#promo"), HiddenBlocks.get(context, "example.net"))
+        assertEquals("#promo{display:none!important}", HiddenBlocks.css(context, "example.net"))
+
+        HiddenBlocks.remove(context, "example.net", "#promo")
+        assertEquals(emptyList<String>(), HiddenBlocks.get(context, "example.net"))
+        assertEquals("", HiddenBlocks.css(context, "example.net"))
+
+        HiddenBlocks.add(context, "example.net", ".ad")
+        HiddenBlocks.clear(context, "example.net")
+        assertEquals(0, HiddenBlocks.count(context, "example.net"))
+        assertEquals("", HiddenBlocks.css(context, "example.net"))
+    }
+
+    @Test
+    fun replaceForSitesDropsSitesMissingFromImport() {
+        HiddenBlocks.add(context, "old.example", "div.ad")
+        HiddenBlocks.replaceForSites(context, mapOf("example.net" to listOf("#promo")))
+
+        assertEquals(emptyList<String>(), HiddenBlocks.get(context, "old.example"))
+        val stored =
+            context.getSharedPreferences("hidden_blocks", Context.MODE_PRIVATE)
+                .getString("old.example", null)
+        assertEquals(null, stored)
+    }
 }

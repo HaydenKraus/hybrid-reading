@@ -545,6 +545,9 @@ class MenuController(private val context: Context, private val parent: FrameLayo
             return x >= scaledLeft && x < scaledLeft + width * view.scaleX &&
                 y >= scaledTop && y < scaledTop + height * view.scaleY
         }
+        if (!expanded && !closing) {
+            return mainTarget?.let { contains(it) } == true || handle?.let { contains(it) } == true
+        }
         return items.any { contains(it.target) } || mainTarget?.let { contains(it) } == true ||
             handle?.let { contains(it) } == true
     }

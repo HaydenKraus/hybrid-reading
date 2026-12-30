@@ -303,12 +303,11 @@ private class JsonCursor(private val src: String) {
     /** true/false/null — литералы, а не строки: нужен только булев флаг adblock. */
     private fun readLiteralText(): String? {
         skipWs()
-        val rest = src.substring(pos)
         val token =
             when {
-                rest.startsWith("true") -> "true"
-                rest.startsWith("false") -> "false"
-                rest.startsWith("null") -> "null"
+                src.startsWith("true", pos) -> "true"
+                src.startsWith("false", pos) -> "false"
+                src.startsWith("null", pos) -> "null"
                 else -> return null
             }
         pos += token.length

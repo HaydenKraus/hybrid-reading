@@ -66,6 +66,33 @@ class HistoryTest {
     }
 
     @Test
+    fun repeatedTopEntryKeepsTimestamp() {
+        val url = "https://example.net/chapter"
+        History.add(context, url, "Глава", "example.net")
+        val first = History.list(context).single()
+        Thread.sleep(15)
+
+        History.add(context, url, "Глава", "example.net")
+
+        assertEquals(first.time, History.list(context).single().time)
+        assertEquals(1, History.list(context).size)
+    }
+
+    @Test
+    fun historyIsPersistedAsynchronously() {
+        val url = "https://example.net/async"
+        History.add(context, url, "Асинхронная", "example.net")
+        val prefs = context.getSharedPreferences("history", Context.MODE_PRIVATE)
+        val deadline = System.currentTimeMillis() + 2000
+        var stored = prefs.getString("items", "").orEmpty()
+        while (!stored.contains(url) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            stored = prefs.getString("items", "").orEmpty()
+        }
+        assertTrue(stored.contains(url))
+    }
+
+    @Test
     fun clearKeepsBookmarks() {
         History.add(context, "https://example.net/1", "Страница", "example.net")
         History.toggleBookmark(context, "https://example.net/1", "Страница")

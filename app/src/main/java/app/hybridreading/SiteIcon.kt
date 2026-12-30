@@ -49,7 +49,8 @@ internal object SiteIcons {
         val host = UrlTools.host(url.orEmpty()) ?: return
         if (icon == null || icon.isRecycled) return
         val bitmap = if (icon.width > 96 || icon.height > 96) icon.scale(96, 96) else icon
-        if (icons[host] === bitmap) return
+        val existing = icons[host]
+        if (existing != null && (existing === bitmap || existing.sameAs(bitmap))) return
         if (icons.size >= 64 && host !in icons) icons.remove(icons.keys.first())
         icons[host] = bitmap
         if (SitesStore.sites.value.none { UrlTools.host(it.url) == host }) return
@@ -76,11 +77,16 @@ internal object SiteIcons {
         icons[host]?.let { return it }
         val context = LocalContext.current.applicationContext
         val cached by produceState<Bitmap?>(null, host) {
-            value =
+            val decoded =
                 withContext(Dispatchers.IO) {
                     val path = file(context, host)
                     if (path.isFile) BitmapFactory.decodeFile(path.path) else null
                 }
+            if (decoded != null && icons[host] == null) {
+                if (icons.size >= 64) icons.remove(icons.keys.first())
+                icons[host] = decoded
+            }
+            value = decoded
         }
         return cached
     }

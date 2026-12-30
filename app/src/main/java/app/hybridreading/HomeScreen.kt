@@ -112,7 +112,7 @@ fun HomeScreen(
     val settingsScroll = rememberLazyListState()
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
     var notifyUpdates by remember(UiState.resumeTick) { mutableStateOf(UpdateMonitor.isEnabled(context)) }
-    val notificationsAvailable = UpdateMonitor.canNotify(context)
+    val notificationsAvailable = remember(UiState.resumeTick) { UpdateMonitor.canNotify(context) }
     val notificationPermission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
@@ -197,14 +197,16 @@ fun HomeScreen(
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
-                withContext(Dispatchers.IO) {
+                val result =
                     runCatching {
                         val text =
-                            context.contentResolver.openInputStream(uri)?.use(ProfileBackup::readProfile)
-                                ?: error("Не удалось прочитать файл")
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)?.use(ProfileBackup::readProfile)
+                                    ?: error("Не удалось прочитать файл")
+                            }
                         ProfileBackup.restore(context, text)
                     }
-                }.onSuccess { message = "Импорт: $it. Входы на сайтах нужно выполнить заново." }
+                result.onSuccess { message = "Импорт: $it. Входы на сайтах нужно выполнить заново." }
                     .onFailure { message = "Импорт не удался: ${it.message}" }
             }
         }
@@ -561,7 +563,9 @@ fun HomeScreen(
                                 withContext(Dispatchers.IO) {
                                     runCatching {
                                         UpdateChecker.download(context, release) { percent ->
-                                            busy = "Скачиваем… $percent%"
+                                            scope.launch(Dispatchers.Main.immediate) {
+                                                busy = "Скачиваем… $percent%"
+                                            }
                                         }
                                     }
                                 }

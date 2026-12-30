@@ -65,6 +65,12 @@ internal object AdBlock {
     private var loading = false
 
     private val blocked = AtomicInteger(0)
+    private const val HOST_CACHE_LIMIT = 256
+    private val hostCache =
+        object : LinkedHashMap<String, String?>(HOST_CACHE_LIMIT, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String?>?): Boolean =
+                size > HOST_CACHE_LIMIT
+        }
 
     @Volatile private var firstLoad = CountDownLatch(1)
     private val cssCache = AdBlockCssCache()
@@ -74,6 +80,8 @@ internal object AdBlock {
 
     @Volatile private var networkEnabled = true
 
+    @Volatile private var serviceWorkerRegistered = false
+
     fun init(context: Context) {
         AdBlockSiteStore.init(context)
         val stored = prefs(context)
@@ -81,7 +89,15 @@ internal object AdBlock {
         networkEnabled = enabled
         cosmetic = stored.getBoolean(KEY_COSMETIC, true)
         if (enabled || cosmetic) prepare(context)
-        // Service workers have their own process-wide request callback, independent of WebViewClient.
+    }
+
+    /**
+     * Service workers have their own process-wide request callback, independent of WebViewClient.
+     * Регистрируем лениво при первом WebView, чтобы не поднимать Chromium на старте главной.
+     */
+    @Synchronized
+    fun ensureServiceWorkerClient() {
+        if (serviceWorkerRegistered) return
         runCatching {
             ServiceWorkerController.getInstance().setServiceWorkerClient(
                 object : ServiceWorkerClient() {
@@ -89,6 +105,7 @@ internal object AdBlock {
                         intercept(request, null)
                 },
             )
+            serviceWorkerRegistered = true
         }
     }
 
@@ -198,7 +215,7 @@ internal object AdBlock {
         val headers = request.requestHeaders.orEmpty()
         val referrer = headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
         // In subframes the Referer is a better initiator than the top-level page. SW may omit both.
-        val initiator = referrer?.let { UrlTools.host(it) }?.takeIf { it.isNotEmpty() } ?: pageHost
+        val initiator = referrer?.let { hostFromUrl(it) }?.takeIf { it.isNotEmpty() } ?: pageHost
         val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
         if (!shouldBlock(
                 host,
@@ -219,6 +236,15 @@ internal object AdBlock {
             mapOf("Cache-Control" to "no-store"),
             ByteArrayInputStream(ByteArray(0)),
         )
+    }
+
+    private fun hostFromUrl(url: String): String? {
+        synchronized(hostCache) {
+            if (hostCache.containsKey(url)) return hostCache[url]
+        }
+        val host = UrlTools.host(url)
+        synchronized(hostCache) { hostCache[url] = host }
+        return host
     }
 
     /** Опубликовать счётчик в интерфейс: вызывается по окончании загрузки страницы. */

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import java.util.concurrent.Executors
 
 /**
  * История посещений и закладки.
@@ -23,6 +24,15 @@ object History {
 
     data class Entry(val url: String, val title: String, val siteId: String, val time: Long)
 
+    private val lock = Any()
+    private val cache = ArrayList<Entry>()
+    private var loaded = false
+    private var generation = 0L
+    private val writer =
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task, "history-writer").apply { isDaemon = true }
+        }
+
     fun add(
         context: Context,
         url: String,
@@ -30,16 +40,29 @@ object History {
         siteId: String,
     ) {
         if (!url.startsWith("http")) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val lines =
-            prefs.getString(KEY_HISTORY, null).orEmpty()
-                .lineSequence().filter { it.isNotBlank() }.toMutableList()
         val cleanTitle = title.replace('\t', ' ').replace('\n', ' ').trim()
-        val row = listOf(url, cleanTitle, siteId, System.currentTimeMillis().toString()).joinToString("\t")
-        lines.removeAll { it.substringBefore('\t') == url }
-        lines.add(0, row)
-        while (lines.size > MAX) lines.removeAt(lines.size - 1)
-        prefs.edit { putString(KEY_HISTORY, lines.joinToString("\n")) }
+        val entry = Entry(url, cleanTitle, siteId, System.currentTimeMillis())
+        val target: Context = context.applicationContext
+        val entries: List<Entry>
+        val writeGeneration: Long
+        synchronized(lock) {
+            ensureLoaded(target)
+            val top = cache.firstOrNull()
+            if (top != null && top.url == url && top.title == cleanTitle && top.siteId == siteId) return
+            cache.removeAll { it.url == url }
+            cache.add(0, entry)
+            while (cache.size > MAX) cache.removeAt(cache.size - 1)
+            entries = cache.toList()
+            writeGeneration = ++generation
+        }
+        writer.execute {
+            val snapshot = entries.joinToString("\n") { row(it) }
+            synchronized(lock) {
+                if (generation == writeGeneration) {
+                    prefs(target).edit { putString(KEY_HISTORY, snapshot) }
+                }
+            }
+        }
     }
 
     fun list(
@@ -47,25 +70,53 @@ object History {
         query: String = "",
         limit: Int = 300,
     ): List<Entry> {
-        val raw =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_HISTORY, null) ?: return emptyList()
+        val snapshot: List<Entry>
+        synchronized(lock) {
+            ensureLoaded(context.applicationContext)
+            snapshot = cache.toList()
+        }
         val needle = query.trim().lowercase()
-        return raw.lineSequence()
-            .filter { it.isNotBlank() }
-            .mapNotNull { line ->
-                val parts = line.split('\t')
-                if (parts.size < 4) return@mapNotNull null
-                Entry(parts[0], parts[1], parts[2], parts[3].toLongOrNull() ?: 0L)
-            }
-            .filter { needle.isEmpty() || it.title.lowercase().contains(needle) || it.url.lowercase().contains(needle) }
+        if (needle.isEmpty()) return snapshot.take(limit)
+        return snapshot
+            .filter { it.title.lowercase().contains(needle) || it.url.lowercase().contains(needle) }
             .take(limit)
-            .toList()
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_HISTORY) }
+        val target: Context = context.applicationContext
+        val clearGeneration =
+            synchronized(lock) {
+                ensureLoaded(target)
+                cache.clear()
+                ++generation
+            }
+        // Удаление идёт через тот же writer, что и записи: иначе старый apply() мог бы завершиться позже очистки.
+        writer.execute {
+            synchronized(lock) {
+                if (generation == clearGeneration) prefs(target).edit { remove(KEY_HISTORY) }
+            }
+        }
     }
+
+    private fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        val raw = prefs(context).getString(KEY_HISTORY, null).orEmpty()
+        cache.clear()
+        raw.lineSequence()
+            .filter { it.isNotBlank() }
+            .forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 4) {
+                    cache.add(Entry(parts[0], parts[1], parts[2], parts[3].toLongOrNull() ?: 0L))
+                }
+            }
+    }
+
+    private fun row(entry: Entry): String =
+        listOf(entry.url, entry.title, entry.siteId, entry.time.toString()).joinToString("\t")
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     // --- закладки
 

@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     /** Ссылка из внешнего intent: WebView создаётся позже, поэтому адрес запоминаем. */
@@ -45,6 +47,14 @@ class MainActivity : ComponentActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private val pauseTimers = Runnable { WebHolder.pauseTimers() }
+
+    /** Один фоновый поток на сброс кук: не создаём новый Thread на каждый уход в фон. */
+    private companion object {
+        val cookieFlush: ExecutorService =
+            Executors.newSingleThreadExecutor { task ->
+                Thread(task, "cookie-flush").apply { isDaemon = true }
+            }
+    }
 
     /** Экран погас — гасим WebView целиком; включился — возвращаем к жизни. */
     private val screenReceiver =
@@ -127,6 +137,7 @@ class MainActivity : ComponentActivity() {
         ui.removeCallbacks(pauseTimers)
         WebHolder.resumeTimers()
         WebHolder.webView?.onResume()
+        WebHolder.engineRef?.resumePopup()
     }
 
     override fun onPause() {
@@ -154,8 +165,9 @@ class MainActivity : ComponentActivity() {
                     ?.takeIf { id -> SitesStore.sites.value.any { it.id == id } }.orEmpty()
             History.add(this, url, title, siteId)
         }
-        Thread { runCatching { CookieManager.getInstance().flush() } }.start()
+        cookieFlush.execute { runCatching { CookieManager.getInstance().flush() } }
         WebHolder.webView?.onPause()
+        WebHolder.engineRef?.pausePopup()
         // Короткие переходы (OAuth-попап, выбор файла) не рвём: таймеры гасим через 10 секунд в фоне.
         ui.postDelayed(pauseTimers, 10_000)
         super.onStop()
@@ -406,6 +418,7 @@ private fun AppRoot(
                 },
                 onDelete = { target, wipeData ->
                     SitesStore.remove(target.id)
+                    SiteCache.clearStats(context, target.id)
                     if (wipeData) {
                         SiteCache.clearAll(context, target.url) { count ->
                             val what = if (count >= 0) "Сайт удалён, данных удалено: $count" else "Сайт удалён"

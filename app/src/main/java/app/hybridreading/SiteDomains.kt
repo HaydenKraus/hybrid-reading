@@ -12,6 +12,13 @@ internal object SiteDomains {
         val exceptions: Set<String>,
     )
 
+    private const val CACHE_LIMIT = 512
+    private val cache =
+        object : LinkedHashMap<String, String>(CACHE_LIMIT, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > CACHE_LIMIT
+        }
+
     private val rules: Rules by lazy {
         val exact = HashSet<String>()
         val wildcard = HashSet<String>()
@@ -35,6 +42,13 @@ internal object SiteDomains {
 
     /** IP literals and hosts without a registrable parent retain their complete identity. */
     fun registrableDomain(host: String): String {
+        synchronized(cache) { cache[host]?.let { return it } }
+        val domain = computeRegistrableDomain(host)
+        synchronized(cache) { cache[host] = domain }
+        return domain
+    }
+
+    private fun computeRegistrableDomain(host: String): String {
         val name = normalize(host)
         if (name.isEmpty() || ':' in name || isIpv4(name)) return name
         val labels = name.split('.')
@@ -69,7 +83,13 @@ internal object SiteDomains {
             return runCatching { InetAddress.getByName(name).hostAddress?.lowercase(Locale.ROOT) ?: name }
                 .getOrDefault(name)
         }
-        return runCatching { ascii(name).trimEnd('.') }.getOrDefault(name)
+        val asciiName =
+            if (name.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }) {
+                name
+            } else {
+                ascii(name)
+            }
+        return runCatching { asciiName.trimEnd('.') }.getOrDefault(name)
     }
 
     // Java/Android IDN uses an older Unicode table; newer valid PSL labels need ALLOW_UNASSIGNED.

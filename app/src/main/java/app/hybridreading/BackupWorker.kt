@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,7 +37,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
                 saveToAppFolder(context, name, json)
             }
             Result.success()
-        }.getOrElse { Result.retry() }
+        }.getOrElse { if (it is IOException) Result.retry() else Result.failure() }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

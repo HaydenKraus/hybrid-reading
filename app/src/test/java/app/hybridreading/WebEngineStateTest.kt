@@ -2,11 +2,15 @@ package app.hybridreading
 
 import android.app.Activity
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -196,6 +200,40 @@ class WebEngineStateTest {
 
         assertEquals(WebSettings.LOAD_NO_CACHE, view.settings.cacheMode)
         popup.destroy()
+        engine.dispose()
+    }
+
+    @Test
+    fun popupRendererCrashClearsPopupAndKeepsMainPageActive() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val engine = WebEngineState(activity)
+        engine.site = Site("example.com", "Book", "https://example.com/")
+        val main = engine.createMain()
+        activity.setContentView(main)
+        main.loadUrl("https://example.com/chapter1")
+        main.webViewClient.onPageStarted(main, "https://example.com/chapter1", null)
+        main.webViewClient.onPageFinished(main, "https://example.com/chapter1")
+
+        val transport =
+            WebView.WebViewTransport::class.java
+                .getDeclaredConstructor(WebView::class.java)
+                .newInstance(main)
+        val message = Message.obtain(Handler(Looper.getMainLooper()), 0)
+        message.obj = transport
+        assertTrue(main.webChromeClient!!.onCreateWindow(main, false, true, message))
+        val popup = transport.webView
+        assertNotNull(popup)
+        popup!!.loadUrl("https://example.com/chapter2")
+        popup.webViewClient.onPageStarted(popup, "https://example.com/chapter2", null)
+        popup.webViewClient.onPageFinished(popup, "https://example.com/chapter2")
+        assertEquals("https://example.com/chapter2", engine.activePage()?.first)
+
+        engine.crashRenderer(popup)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals("https://example.com/chapter1", engine.activePage()?.first)
+        assertEquals(0, engine.generation)
+        assertTrue(shadowOf(popup).wasDestroyCalled())
         engine.dispose()
     }
 
